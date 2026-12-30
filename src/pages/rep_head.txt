@@ -1,0 +1,230 @@
+﻿import { useEffect, useRef, useState } from 'react';
+import { api } from '../api';
+import { useAuth } from '../auth';
+import { Badge, Empty, Field, fmt, Modal, PageHead, useLoad, when } from '../ui';
+
+interface AnyReport {
+  id: string;
+  kind: 'TEXT' | 'BAR_STOCK';
+  title?: string;
+  body?: string;
+  report_date?: string;
+  total_sales?: number;
+  damages?: number; damages_note?: string | null;
+  credits?: number; credits_note?: string | null;
+  lines?: Line[];
+  status: string;
+  manager_note: string | null;
+  opened_at: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+  author_name: string;
+  author_role: string;
+}
+interface Line {
+  id: string; item_id: string | null; item_name: string; category: string;
+  unit_price: number; opening_stock: number; added_stock: number; closing_stock: number;
+  stock_out: number; line_total: number;
+}
+interface InvItem { id: string; name: string; unit_price: number; remaining: number }
+
+function mergeReports(text: any[], bar: any[]): AnyReport[] {
+  const t = text.map((r) => ({ ...r, kind: 'TEXT' as const }));
+  const b = bar.map((r) => ({ ...r, kind: 'BAR_STOCK' as const, title: `Bar Stock â€” ${r.report_date}` }));
+  return [...t, ...b].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+}
+
+const ROLE_LABEL: Record<string, string> = { SALES: 'Sales', RECEPTION: 'Reception', MANAGER: 'Manager' };
+
+export default function Reports() {
+  const { user } = useAuth();
+  const role = user!.role;
+  const isManager = role === 'MANAGER';
+  const isSales = role === 'SALES';
+
+  const { data: textReports = [], reload: reloadText } = useLoad<any[]>('/reports');
+  const { data: barReports = [], reload: reloadBar } = useLoad<any[]>(isSales || isManager ? '/bar-reports' : null as any);
+
+  const all = mergeReports(textReports || [], barReports || []);
+  const unread = all.filter((r) => r.status === 'SUBMITTED' && !r.opened_at).length;
+
+  const [writing, setWriting] = useState(false);
+  const [open, setOpen] = useState<AnyReport | null>(null);
+
+  function reload() { reloadText(); reloadBar?.(); }
+
+  async function openReport(r: AnyReport) {
+    if (!r.opened_at && isManager) {
+      const endpoint = r.kind === 'BAR_STOCK' ? `/bar-reports/${r.id}/open` : `/reports/${r.id}/open`;
+      await api(endpoint, { method: 'POST' }).catch(() => {});
+    }
+    if (r.kind === 'BAR_STOCK') {
+      const full = await api<any>(`/bar-reports/${r.id}`);
+      setOpen({ ...r, ...full, kind: 'BAR_STOCK' });
+    } else {
+      setOpen(r);
+    }
+    reload();
+  }
+
+  return (
+    <>
+      <PageHead
+        title={isManager ? 'Reports' : 'My Reports'}
+        hint={isManager
+          ? `All staff reports.${unread > 0 ? ` ${unread} unread.` : ''}`
+          : isSales ? 'Submit your daily bar stock control form or shift notes.' : 'Submit your daily shift or handover reports.'}
+        action={!isManager && <button className="btn" onClick={() => setWriting(true)}>New report</button>}
+      />
+
+      <div className="card p-2">
+        {!all.length
+          ? <Empty text={isManager ? 'No reports submitted yet.' : 'You have not submitted any reports yet.'} />
+          : all.map((r) => {
+            const unreadItem = r.status === 'SUBMITTED' && !r.opened_at && isManager;
+            return (
+              <button key={`${r.kind}-${r.id}`} onClick={() => openReport(r)}
+                className="flex w-full items-center gap-3 border-b border-black/5 px-3 py-3 text-left last:border-0 hover:bg-black/[0.03]">
+                {unreadItem && <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-red-500" />}
+                {!unreadItem && <span className="h-2 w-2 shrink-0" />}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{r.title}</p>
+                  <p className="text-xs text-neutral-500">
+                    {isManager ? `${r.author_name} (${ROLE_LABEL[r.author_role] || r.author_role}) Â· ` : ''}
+                    {when(r.created_at)}
+                    {r.kind === 'BAR_STOCK' && r.total_sales != null ? ` Â· Sales: ${fmt(r.total_sales)}` : ''}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {r.kind === 'BAR_STOCK' && (
+                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">Bar Stock</span>
+                  )}
+                  <Badge s={r.status} />
+                </div>
+              </button>
+            );
+          })}
+      </div>
+
+      {writing && isSales && (
+        <WriteBarReport onClose={() => setWriting(false)} onDone={() => { setWriting(false); reload(); }} />
+      )}
+      {writing && !isSales && (
+        <WriteTextReport onClose={() => setWriting(false)} onDone={() => { setWriting(false); reload(); }} />
+      )}
+      {open?.kind === 'BAR_STOCK' && (
+        <ViewBarReport report={open} isManager={isManager} businessName={user!.businessName} businessPhone={user!.businessPhone} businessAddress={user!.businessAddress} onClose={() => setOpen(null)} onDone={() => { setOpen(null); reload(); }} />
+      )}
+      {open?.kind === 'TEXT' && (
+        <ViewTextReport report={open} isManager={isManager} onClose={() => setOpen(null)} onDone={() => { setOpen(null); reload(); }} />
+      )}
+    </>
+  );
+}
+
+// -- TEXT REPORT --------------------------------------------------------------
+
+function WriteTextReport({ report, onClose, onDone }: { report?: AnyReport; onClose: () => void; onDone: () => void }) {
+  const [title, setTitle] = useState(report?.title || '');
+  const [body, setBody] = useState(report?.body || '');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function save(submit: boolean) {
+    if (!title.trim()) { setError('Title is required'); return; }
+    if (submit && !body.trim()) { setError('Add report details before submitting'); return; }
+    setBusy(true); setError('');
+    try {
+      if (report) {
+        await api(`/reports/${report.id}`, { method: 'PATCH', body: { title, body, status: submit ? 'SUBMITTED' : undefined } });
+      } else {
+        await api('/reports', { method: 'POST', body: { title, body, kind: 'HANDOVER', status: submit ? 'SUBMITTED' : 'DRAFT' } });
+      }
+      onDone();
+    } catch (e: any) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <Modal title={report ? 'Edit Report' : 'New Report'} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="Title *"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. End of shift handover" /></Field>
+        <Field label="Report details">
+          <textarea className="input min-h-[120px]" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Describe what happened during your shift..." />
+        </Field>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex gap-2">
+          <button className="btn-light flex-1" onClick={() => save(false)} disabled={busy}>Save draft</button>
+          <button className="btn flex-1" onClick={() => save(true)} disabled={busy}>Submit to manager</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function ViewTextReport({ report, isManager, onClose, onDone }: { report: AnyReport; isManager: boolean; onClose: () => void; onDone: () => void }) {
+  const [note, setNote] = useState('');
+  const [editing, setEditing] = useState(report.status === 'DRAFT');
+  const [title, setTitle] = useState(report.title || '');
+  const [body, setBody] = useState(report.body || '');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const canEdit = !isManager && report.status !== 'REVIEWED';
+
+  async function review() {
+    try { await api(`/reports/${report.id}/review`, { method: 'PATCH', body: { note } }); onDone(); }
+    catch (e: any) { setError(e.message); }
+  }
+  async function save(submit: boolean) {
+    if (!title.trim()) { setError('Title is required'); return; }
+    if (submit && !body.trim()) { setError('Add report details before submitting'); return; }
+    setBusy(true); setError('');
+    try {
+      await api(`/reports/${report.id}`, { method: 'PATCH', body: { title, body, status: submit ? 'SUBMITTED' : undefined } });
+      onDone();
+    } catch (e: any) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  async function del() {
+    if (!confirm('Delete this report? This cannot be undone.')) return;
+    try { await api(`/reports/${report.id}`, { method: 'DELETE' }); onDone(); }
+    catch (e: any) { setError(e.message); }
+  }
+
+  return (
+    <Modal title={report.title || 'Report'} onClose={onClose}>
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <p className="flex-1 text-xs text-neutral-500">{report.author_name} Â· {when(report.created_at)}</p>
+          <Badge s={report.status} />
+        </div>
+        {canEdit && editing ? (
+          <>
+            <Field label="Title"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+            <Field label="Details"><textarea className="input min-h-[120px]" value={body} onChange={(e) => setBody(e.target.value)} /></Field>
+            <div className="flex gap-2">
+              <button className="btn-light flex-1" onClick={() => save(false)} disabled={busy}>Save draft</button>
+              <button className="btn flex-1" onClick={() => save(true)} disabled={busy}>Submit to manager</button>
+            </div>
+            <button className="btn-light w-full text-red-600" onClick={del}>Delete report</button>
+          </>
+        ) : (
+          <>
+            <p className="whitespace-pre-wrap rounded-2xl bg-neutral-50 p-4 text-sm">{report.body || <span className="text-neutral-400">No details yet.</span>}</p>
+            {canEdit && (
+              <div className="flex gap-2">
+                <button className="btn-light flex-1" onClick={() => setEditing(true)}>Edit</button>
+                {report.status === 'DRAFT' && <button className="btn flex-1" onClick={() => save(true)}>Submit to manager</button>}
+                <button className="btn-light flex-1 text-red-600" onClick={del}>Delete</button>
+              </div>
+            )}
+          </>
+        )}
+        {report.manager_note && <p className="rounded-2xl bg-green-50 p-3 text-sm"><b>Manager note:</b> {report.manager_note}</p>}
+        {isManager && report.status === 'SUBMITTED' && (
+          <div className="space-y-3 border-t border-black/5 pt-3">
+            <Field label="Note for the author (optional)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+            <button className="btn w-full" onClick={review}>Mark as reviewed</button>
+          </div>
+        )}

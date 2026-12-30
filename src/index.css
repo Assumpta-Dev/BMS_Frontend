@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+body { background: #e8eaed; color: #16181d; font-family: ui-sans-serif, system-ui, "Segoe UI", sans-serif; }
+
+.card { @apply rounded-3xl bg-white/75 p-5 shadow-sm ring-1 ring-black/5; }
+.btn { @apply inline-flex items-center justify-center gap-2 rounded-full bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-neutral-700 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900; }
+.btn-light { @apply inline-flex items-center justify-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium text-neutral-900 ring-1 ring-black/10 transition hover:bg-neutral-100 disabled:opacity-50; }
+.input { @apply w-full rounded-xl bg-white px-3.5 py-2.5 text-sm ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-neutral-900; }
+.label { @apply mb-1 block text-sm font-medium text-neutral-700; }
+.th { @apply px-2 py-2 text-left text-xs font-medium text-neutral-500; }
+.td { @apply px-2 py-2.5 text-sm; }
+.btn-xs { @apply inline-flex items-center justify-center whitespace-nowrap rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-neutral-700 disabled:opacity-50; }
+.btn-xs-light { @apply inline-flex items-center justify-center whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-xs font-medium text-neutral-900 ring-1 ring-black/10 transition hover:bg-neutral-100 disabled:opacity-50; }
+
+@media print {
+  @page { size: 80mm auto; margin: 4mm; }
+  body * { visibility: hidden; }
+  #receipt, #receipt * { visibility: visible; }
+  #receipt { position: fixed; inset: 0; padding: 8px; background: #fff; width: 100%; }
+  .no-print { display: none !important; }
+}

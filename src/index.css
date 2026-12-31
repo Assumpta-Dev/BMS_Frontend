@@ -13,9 +13,13 @@ body { background: #e8eaed; color: #16181d; font-family: ui-sans-serif, system-u
 .btn-xs-light { @apply inline-flex items-center justify-center whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-xs font-medium text-neutral-900 ring-1 ring-black/10 transition hover:bg-neutral-100 disabled:opacity-50; }
 
 @media print {
-  @page { size: 80mm auto; margin: 4mm; }
+  @page { size: auto; margin: 3mm; }
   body * { visibility: hidden; }
   #receipt, #receipt * { visibility: visible; }
-  #receipt { position: fixed; inset: 0; padding: 8px; background: #fff; width: 100%; }
+  #receipt {
+    position: fixed; inset: 0; padding: 6px; background: #fff;
+    width: 100%; max-width: 74mm; margin: 0 auto;
+  }
   .no-print { display: none !important; }
+  .no-print-bg { background: transparent !important; }
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Empty, fmt, PageHead } from '../ui';
 
@@ -43,6 +43,7 @@ function SummaryTab() {
     try { setData(await api(`/financial-reports/summary?from=${from}&to=${to}`)); }
     catch (e: any) { setErr(e.message); }
   }
+  useEffect(() => { load(); }, []);
 
   return (
     <>
@@ -51,10 +52,11 @@ function SummaryTab() {
       {data && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[
-            { label: 'Sales revenue', value: data.salesRevenue, sub: `${data.salesCount} orders` },
+            { label: 'Sales revenue', value: data.salesRevenue, sub: `${data.salesCount} paid orders` },
             { label: 'Booking revenue', value: data.bookingRevenue },
+            { label: 'Reservations & captain', value: data.reservationRevenue || 0 },
             { label: 'Total revenue', value: data.totalRevenue, accent: 'bg-indigo-50' },
-            { label: 'Total expenses', value: data.totalExpenses, accent: 'bg-red-50' },
+            { label: 'Approved expenses', value: data.totalExpenses, accent: 'bg-red-50', sub: data.pendingExpenses > 0 ? `${fmt(data.pendingExpenses)} pending requisitions` : undefined },
             { label: 'Gross profit', value: data.grossProfit, accent: data.grossProfit >= 0 ? 'bg-green-50' : 'bg-red-50' },
           ].map(s => (
             <div key={s.label} className={`card ${s.accent || ''}`}>
@@ -80,9 +82,13 @@ function DailyTab() {
     try { setData(await api(`/financial-reports/daily?from=${from}&to=${to}`)); }
     catch (e: any) { setErr(e.message); }
   }
+  useEffect(() => { load(); }, []);
 
+  const revMap: Record<string, { revenue: number; orders: number }> = {};
+  for (const r of data?.orders || []) revMap[r.day] = { revenue: r.revenue, orders: r.orders };
   const expMap: Record<string, number> = {};
   for (const e of data?.expenses || []) expMap[e.day] = e.expenses;
+  const days = Array.from(new Set([...Object.keys(revMap), ...Object.keys(expMap)])).sort();
 
   return (
     <>
@@ -90,24 +96,26 @@ function DailyTab() {
       {err && <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
       {data && (
         <div className="card overflow-x-auto p-2">
-          {!data.orders.length ? <Empty text="No data for this period." /> : (
+          {!days.length ? <Empty text="No data for this period." /> : (
             <table className="w-full text-sm">
               <thead><tr>
                 <th className="th">Date</th>
-                <th className="th text-right">Orders</th>
+                <th className="th text-right">Entries</th>
                 <th className="th text-right">Revenue</th>
                 <th className="th text-right">Expenses</th>
                 <th className="th text-right">Net</th>
               </tr></thead>
               <tbody>
-                {data.orders.map((r: any) => {
-                  const exp = expMap[r.day] || 0;
-                  const net = r.revenue - exp;
+                {days.map((d) => {
+                  const rev = revMap[d]?.revenue || 0;
+                  const orders = revMap[d]?.orders || 0;
+                  const exp = expMap[d] || 0;
+                  const net = rev - exp;
                   return (
-                    <tr key={r.day} className="border-t border-black/5">
-                      <td className="td">{r.day}</td>
-                      <td className="td text-right tabular-nums">{r.orders}</td>
-                      <td className="td text-right tabular-nums">{fmt(r.revenue)}</td>
+                    <tr key={d} className="border-t border-black/5">
+                      <td className="td">{d}</td>
+                      <td className="td text-right tabular-nums">{orders}</td>
+                      <td className="td text-right tabular-nums">{fmt(rev)}</td>
                       <td className="td text-right tabular-nums text-red-700">{fmt(exp)}</td>
                       <td className={`td text-right tabular-nums font-semibold ${net >= 0 ? 'text-green-700' : 'text-red-700'}`}>{fmt(net)}</td>
                     </tr>
@@ -133,6 +141,7 @@ function PaymentsTab() {
     try { setData(await api(`/financial-reports/payments?from=${from}&to=${to}`)); }
     catch (e: any) { setErr(e.message); }
   }
+  useEffect(() => { load(); }, []);
 
   return (
     <>
@@ -160,7 +169,14 @@ function PaymentsTab() {
           <div className="card">
             <h3 className="mb-3 font-semibold">Outstanding balances</h3>
             <p className="text-3xl font-bold tabular-nums text-red-700">{fmt(data.outstanding.outstanding)}</p>
-            <p className="mt-1 text-sm text-neutral-500">{data.outstanding.count} pending orders</p>
+            <p className="mt-1 text-sm text-neutral-500">{data.outstanding.count} unpaid items</p>
+            {data.outstanding.orders && (
+              <div className="mt-3 space-y-1 border-t border-black/5 pt-2 text-xs text-neutral-600">
+                <div className="flex justify-between"><span>Bar orders ({data.outstanding.orders.count})</span><span className="tabular-nums font-medium">{fmt(data.outstanding.orders.outstanding)}</span></div>
+                <div className="flex justify-between"><span>Bookings ({data.outstanding.bookings.count})</span><span className="tabular-nums font-medium">{fmt(data.outstanding.bookings.outstanding)}</span></div>
+                <div className="flex justify-between"><span>Reservations &amp; captain ({data.outstanding.reservations.count})</span><span className="tabular-nums font-medium">{fmt(data.outstanding.reservations.outstanding)}</span></div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -176,9 +192,12 @@ function StockTab() {
 
   async function load() {
     setErr('');
-    try { setData(await api(`/financial-reports/stock-movements?from=${from}&to=${to}`)); }
-    catch (e: any) { setErr(e.message); }
+    try {
+      const res = await api<any>(`/financial-reports/stock-movements?from=${from}&to=${to}`);
+      setData(Array.isArray(res) ? res : res?.data || []);
+    } catch (e: any) { setErr(e.message); }
   }
+  useEffect(() => { load(); }, []);
 
   const TYPE_COLOR: Record<string, string> = {
     RECEIVED: 'text-green-700', SOLD: 'text-blue-700', CONSUMED: 'text-orange-700',
@@ -230,6 +249,7 @@ function OccupancyTab() {
     try { setData(await api(`/financial-reports/occupancy?from=${from}&to=${to}`)); }
     catch (e: any) { setErr(e.message); }
   }
+  useEffect(() => { load(); }, []);
 
   return (
     <>
@@ -281,9 +301,12 @@ function AuditTab() {
 
   async function load() {
     setErr('');
-    try { setData(await api(`/financial-reports/audit?from=${from}&to=${to}`)); }
-    catch (e: any) { setErr(e.message); }
+    try {
+      const res = await api<any>(`/financial-reports/audit?from=${from}&to=${to}`);
+      setData(Array.isArray(res) ? res : res?.data || []);
+    } catch (e: any) { setErr(e.message); }
   }
+  useEffect(() => { load(); }, []);
 
   return (
     <>

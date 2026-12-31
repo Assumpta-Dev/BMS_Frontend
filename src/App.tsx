@@ -10,6 +10,7 @@ import Bookings from './pages/Bookings';
 import Reports from './pages/Reports';
 import Kitchen from './pages/Kitchen';
 import Expenses from './pages/Expenses';
+import Requisitions from './pages/Requisitions';
 import FinancialReports from './pages/FinancialReports';
 import Premises from './pages/Premises';
 import Menu from './pages/Menu';
@@ -32,6 +33,7 @@ export default function App() {
         {r === 'MANAGER' && <Route path="/premises" element={<Premises />} />}
         {r === 'MANAGER' && <Route path="/menu" element={<Menu />} />}
         {(r === 'MANAGER' || r === 'RECEPTION' || r === 'SALES' || r === 'KITCHEN' || r === 'STORE_MANAGER') && <Route path="/expenses" element={<Expenses />} />}
+        {(r === 'MANAGER' || r === 'RECEPTION') && <Route path="/requisitions" element={<Requisitions />} />}
         {r === 'MANAGER' && <Route path="/financial-reports" element={<FinancialReports />} />}
         {(r === 'MANAGER' || r === 'RECEPTION') && <Route path="/reservations" element={<Reservations />} />}
         {(r === 'RECEPTION' || r === 'SALES') && <Route path="/orders" element={<Orders />} />}

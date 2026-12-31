@@ -104,7 +104,7 @@ export function PageHead({ title, hint, action }: { title: string; hint?: string
 }
 
 const TONE: Record<string, string> = {
-  PAID: 'bg-green-100 text-green-800', REVIEWED: 'bg-green-100 text-green-800', CHECKED_IN: 'bg-green-100 text-green-800', AVAILABLE: 'bg-green-100 text-green-800', APPROVED: 'bg-green-100 text-green-800',
+  PAID: 'bg-green-100 text-green-800', REVIEWED: 'bg-green-100 text-green-800', CHECKED_IN: 'bg-green-100 text-green-800', AVAILABLE: 'bg-green-100 text-green-800', APPROVED: 'bg-green-100 text-green-800', CONFIRMED: 'bg-green-100 text-green-800',
   PENDING: 'bg-amber-100 text-amber-800', SUBMITTED: 'bg-amber-100 text-amber-800', BOOKED: 'bg-sky-100 text-sky-800',
   CANCELLED: 'bg-red-100 text-red-800', REJECTED: 'bg-red-100 text-red-800', CHECKED_OUT: 'bg-neutral-200 text-neutral-700', UNAVAILABLE: 'bg-red-100 text-red-800',
 };

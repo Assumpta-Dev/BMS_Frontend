@@ -14,6 +14,7 @@ interface Data {
   bookingStats?: { arrivals_today: number; in_house: number; departures_today: number; upcoming: number; total_bookings: number };
   recentTickets?: { id: string; number: string; status: string; items: number; created_at_fmt: string }[];
   recentRequisitions?: { id: string; description: string; amount: number; qty: number | null; unit_price: number | null; status: string; expense_date: string; created_at: string }[];
+  recentExpenses?: { id: string; description: string; amount: number; department: string; expense_date: string; created_by_name: string }[];
   recentCaptainOrders?: { id: string; number: string; guest_name: string; reservation_date: string; activity: string | null; status: string; total: number; created_at: string }[];
 }
 
@@ -265,7 +266,7 @@ export default function Dashboard() {
           <section className="card">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-semibold">Recent reservations</h2>
-              <Link to="/orders" className="text-xs text-indigo-600 underline">See all</Link>
+              <Link to="/reservations" className="text-xs text-indigo-600 underline">See all</Link>
             </div>
             {!data.recentReservations?.length ? <Empty text="No reservations yet." /> : data.recentReservations.map(r => (
               <div key={r.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
@@ -309,8 +310,8 @@ export default function Dashboard() {
         {captainStats.length > 0 && (
           <>
             <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-neutral-400">Captain Orders</p>
-            <div className="grid grid-cols-3 gap-3">
-              {captainStats.map((s) => <StatCard key={s.label} label={s.label} value={s.value} />)}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {captainStats.map((s) => <StatCard key={s.label} label={s.label} value={s.value} money={s.money} />)}
             </div>
           </>
         )}
@@ -432,7 +433,7 @@ export default function Dashboard() {
         </section>
       )}
 
-      {/* Bookings + Captain orders */}
+      {/* Bookings + Reservations */}
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <section className="card">
           <div className="mb-3 flex items-center justify-between">
@@ -452,10 +453,10 @@ export default function Dashboard() {
 
         <section className="card">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">Recent captain orders</h2>
-            <Link to="/orders" className="text-xs text-indigo-600 underline">See all</Link>
+            <h2 className="font-semibold">Recent reservations</h2>
+            <Link to="/reservations" className="text-xs text-indigo-600 underline">See all</Link>
           </div>
-          {!data.recentReservations?.length ? <Empty text="No captain orders yet." /> : data.recentReservations.map((r) => (
+          {!data.recentReservations?.length ? <Empty text="No reservations yet." /> : data.recentReservations.map((r) => (
             <div key={r.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
               <div>
                 <p className="font-medium">{r.guest_name}{r.activity ? ` — ${r.activity}` : ''}</p>
@@ -463,11 +464,46 @@ export default function Dashboard() {
               </div>
               <div className="flex items-center gap-2">
                 <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                  r.status === 'APPROVED' ? 'bg-green-100 text-green-800' :
+                  r.status === 'APPROVED' || r.status === 'CONFIRMED' ? 'bg-green-100 text-green-800' :
                   r.status === 'CANCELLED' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
                 }`}>{r.status}</span>
                 <span className="tabular-nums text-xs">{fmt(r.total)}</span>
               </div>
+            </div>
+          ))}
+        </section>
+      </div>
+
+      {/* Expenses + Requisitions */}
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <section className="card">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-semibold">Recent expenses</h2>
+            <Link to="/expenses" className="text-xs text-indigo-600 underline">See all</Link>
+          </div>
+          {!data.recentExpenses?.length ? <Empty text="No expenses yet." /> : data.recentExpenses.map((e) => (
+            <div key={e.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
+              <div>
+                <p className="font-medium truncate max-w-[200px]">{e.description}</p>
+                <p className="text-xs text-neutral-400">{e.expense_date} · {e.department} · {e.created_by_name}</p>
+              </div>
+              <span className="tabular-nums text-xs font-semibold">{fmt(e.amount)}</span>
+            </div>
+          ))}
+        </section>
+
+        <section className="card">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-semibold">Pending requisitions</h2>
+            <Link to="/requisitions" className="text-xs text-indigo-600 underline">See all</Link>
+          </div>
+          {!data.recentRequisitions?.length ? <Empty text="No pending requisitions." /> : data.recentRequisitions.map((r) => (
+            <div key={r.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
+              <div>
+                <p className="font-medium truncate max-w-[200px]">{r.description}</p>
+                <p className="text-xs text-neutral-400">{r.expense_date}</p>
+              </div>
+              <div className="flex items-center gap-2"><Badge s={r.status} /><span className="tabular-nums text-xs font-semibold">{fmt(r.amount)}</span></div>
             </div>
           ))}
         </section>

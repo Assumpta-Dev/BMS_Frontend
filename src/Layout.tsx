@@ -58,6 +58,7 @@ const NAV: Record<Role, NavItem[]> = {
     { to: '/menu', label: 'Menu', Icon: IconMenu },
     { to: '/bookings', label: 'Bookings', Icon: IconBookings },
     { to: '/expenses', label: 'Expenses', Icon: IconExpenses },
+    { to: '/requisitions', label: 'Requisitions', Icon: IconExpenses },
     { to: '/financial-reports', label: 'Finance', Icon: IconFinance },
     { to: '/reports', label: 'Reports', Icon: IconReports },
     { to: '/staff', label: 'Staff', Icon: IconStaff },
@@ -68,6 +69,7 @@ const NAV: Record<Role, NavItem[]> = {
     { to: '/bookings', label: 'Booking', Icon: IconBookings },
     { to: '/reports', label: 'My Reports', Icon: IconReports },
     { to: '/expenses', label: 'Expenses', Icon: IconExpenses },
+    { to: '/requisitions', label: 'Requisitions', Icon: IconExpenses },
   ],
   SALES: [
     { to: '/', label: 'Overview', Icon: IconOverview },

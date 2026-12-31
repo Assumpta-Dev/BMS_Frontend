@@ -159,7 +159,7 @@ function NewOrder({ onClose, onDone }: { onClose: () => void; onDone: (id: strin
 }
 
 function BarDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
-  const { data: o, reload } = useLoad<Full>(`/orders/${id}`);
+  const { data: o, reload, error: loadErr } = useLoad<Full>(`/orders/${id}`);
   const { data: inventory } = useLoad<Item[]>('/inventory');
   const [method, setMethod] = useState('CASH');
   const [ref, setRef] = useState('');
@@ -170,8 +170,6 @@ function BarDetail({ id, onClose, onChanged }: { id: string; onClose: () => void
   const [showAdd, setShowAdd] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [showCancel, setShowCancel] = useState(false);
-  if (!o) return <Modal title="Order" onClose={onClose}><Spinner /></Modal>;
-
   async function act(path: string, body?: unknown) {
     try { await api(`/orders/${id}/${path}`, { method: 'POST', body }); await reload(); onChanged(); }
     catch (e: any) { setError(e.message); }
@@ -179,6 +177,7 @@ function BarDetail({ id, onClose, onChanged }: { id: string; onClose: () => void
   const addChosen = (inventory || []).filter((i) => addQty[i.id] > 0);
   const bump = (i: Item, d: number) => setAddQty({ ...addQty, [i.id]: Math.max(0, (addQty[i.id] || 0) + d) });
   const shown = (inventory || []).filter((i) => i.name.toLowerCase().includes(addSearch.toLowerCase()));
+  const outstanding = o ? o.total - (o.amount_paid ?? 0) : 0;
   const [addingItems, runAddItems] = useBtn(async () => {
     if (!addChosen.length) return;
     try {
@@ -191,41 +190,139 @@ function BarDetail({ id, onClose, onChanged }: { id: string; onClose: () => void
     await act('cancel', { reason: cancelReason });
   });
   const [paying, runPay] = useBtn(async () => act('pay', { method, ref, amount: Number(payAmount) || outstanding }));
-  const outstanding = o.total - (o.amount_paid ?? 0);
+
+  if (loadErr) return <Modal title="Order" onClose={onClose}><ErrorText text={loadErr} /></Modal>;
+  if (!o) return <Modal title="Order" onClose={onClose}><Spinner /></Modal>;
+
   const refLabel = method === 'MOMO' ? 'MoMo transaction ID' : method === 'PHONE' ? 'Phone number paid from' : method === 'BANK' ? 'Bank reference' : '';
 
+  function printReceipt() {
+    const w = window.open('', '_blank', 'width=360,height=600');
+    if (!w) { setError('Please allow pop-ups to print the receipt.'); return; }
+    w.document.write(`<html><head><title>Receipt ${o!.number}</title><style>
+      @page{size:auto;margin:3mm}
+      *{box-sizing:border-box}
+      body{font-family:Arial,sans-serif;font-size:11px;padding:6px;width:100%;max-width:74mm;margin:0 auto;background:#fff;color:#000}
+      .center{text-align:center}
+      .biz{font-weight:bold;font-size:13px;text-transform:uppercase}
+      .sub{font-size:10px;color:#555}
+      .divider{border:none;border-top:1px dashed #999;margin:6px 0}
+      table{width:100%;border-collapse:collapse;margin-top:4px;table-layout:fixed}
+      th{font-size:9px;color:#555;text-align:left;padding:2px 0;border-bottom:1px solid #ccc}
+      th.r,td.r{text-align:right;white-space:nowrap}
+      td{font-size:10px;padding:2px 0;border-bottom:1px dotted #eee;word-wrap:break-word}
+      .total-row td{font-weight:bold;font-size:11px;border-top:1px solid #000;border-bottom:none;padding-top:4px}
+      .meta{font-size:10px;margin:2px 0}
+      .paid-line{font-size:10px;color:#166534}
+      .owed-line{font-size:10px;color:#991b1b;font-weight:bold}
+    </style></head><body>
+      <div class="center">
+        <div class="biz">${o!.business_name}</div>
+        <div class="sub">${o!.status === 'PAID' ? 'Payment Receipt' : 'Order (unpaid)'}</div>
+      </div>
+      <hr class="divider">
+      <div class="meta">No: <b>${o!.number}</b></div>
+      <div class="meta">Date: ${day(o!.paid_at || o!.created_at)}</div>
+      ${o!.customer ? `<div class="meta">Customer: ${o!.customer}</div>` : ''}
+      ${o!.table_no ? `<div class="meta">Table/Room: ${o!.table_no}</div>` : ''}
+      <div class="meta">Served by: ${o!.created_by_name}</div>
+      <hr class="divider">
+      <table>
+        <thead><tr><th>Item</th><th class="r" style="width:26px">Qty</th><th class="r" style="width:48px">U.Price</th><th class="r" style="width:52px">Total</th></tr></thead>
+        <tbody>
+          ${o!.items.map(i => `<tr><td>${i.name}</td><td class="r">${i.qty}</td><td class="r">${Math.round(i.unit_price).toLocaleString()}</td><td class="r">${Math.round(i.line_total).toLocaleString()}</td></tr>`).join('')}
+          <tr class="total-row"><td colspan="3">TOTAL</td><td class="r">${Math.round(o!.total).toLocaleString()} RWF</td></tr>
+        </tbody>
+      </table>
+      ${(o!.amount_paid ?? 0) > 0 ? `<div class="paid-line" style="margin-top:4px">Paid: ${Math.round(o!.amount_paid!).toLocaleString()} RWF</div>` : ''}
+      ${outstanding > 0 ? `<div class="owed-line">Outstanding: ${Math.round(outstanding).toLocaleString()} RWF</div>` : ''}
+      ${o!.status === 'PAID' ? `<hr class="divider"><div class="meta">Payment: <b>${METHOD[o!.payment_method||'']||o!.payment_method||''}</b>${o!.payment_ref ? ` (${o!.payment_ref})` : ''}</div><div class="meta">Received by: ${o!.paid_by_name}</div>` : ''}
+      <hr class="divider">
+      <div class="center sub">Thank you!</div>
+    </body></html>`);
+    w.document.close(); w.focus(); w.print();
+  }
+
   return (
-    <Modal title={o.status === 'PAID' ? 'Receipt' : `Order ${o.number}`} onClose={onClose}>
-      <div className="rounded-2xl bg-white p-5 text-sm">
-        <p className="text-center text-lg font-semibold">{o.business_name}</p>
-        <p className="text-center text-xs text-neutral-500">{o.status === 'PAID' ? 'Payment receipt' : 'Order (not yet paid)'}</p>
-        <div className="my-3 space-y-0.5 border-y border-dashed border-neutral-300 py-3 text-xs">
-          <p>No: <b>{o.number}</b></p>
-          <p>Date: {day(o.paid_at || o.created_at)}</p>
-          {o.customer && <p>Customer: {o.customer}</p>}
-          {o.table_no && <p>Table / room: {o.table_no}</p>}
-          <p>Served by: {o.created_by_name}</p>
+    <Modal title={`Order ${o.number}`} onClose={onClose}>
+      <div className="space-y-4">
+        {/* Header row: status + print */}
+        <div className="flex items-center justify-between">
+          <Badge s={o.status} />
+          <button className="btn-light text-xs" onClick={printReceipt}>
+            <IconPrint size={13} className="inline mr-1" />Print receipt
+          </button>
         </div>
-        <table className="w-full text-xs">
-          <thead><tr className="text-neutral-500"><th className="py-1 text-left">Item</th><th className="text-right">Qty</th><th className="text-right">U.Price</th><th className="text-right">T.Price</th></tr></thead>
-          <tbody>{o.items.map((i, k) => (
-            <tr key={k}><td className="py-1">{i.name}</td><td className="text-right">{i.qty}</td><td className="text-right">{Math.round(i.unit_price).toLocaleString()}</td><td className="text-right">{Math.round(i.line_total).toLocaleString()}</td></tr>
-          ))}</tbody>
-        </table>
-        <div className="mt-3 border-t border-dashed border-neutral-300 pt-3 space-y-1">
-          <div className="flex justify-between font-semibold"><span>TOTAL</span><span>{fmt(o.total)}</span></div>
-          {(o.amount_paid ?? 0) > 0 && <div className="flex justify-between text-green-700 text-xs"><span>Paid</span><span>{fmt(o.amount_paid!)}</span></div>}
-          {outstanding > 0 && <div className="flex justify-between text-red-700 text-xs font-semibold"><span>Outstanding</span><span>{fmt(outstanding)}</span></div>}
+
+        {/* Order info */}
+        <div className="rounded-2xl bg-neutral-100 p-4 text-sm space-y-1">
+          <div className="flex justify-between">
+            <span className="text-neutral-500">Order no.</span>
+            <span className="font-semibold">{o.number}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-neutral-500">Date</span>
+            <span>{day(o.paid_at || o.created_at)}</span>
+          </div>
+          {o.customer && <div className="flex justify-between"><span className="text-neutral-500">Customer</span><span>{o.customer}</span></div>}
+          {o.table_no && <div className="flex justify-between"><span className="text-neutral-500">Table / room</span><span>{o.table_no}</span></div>}
+          <div className="flex justify-between">
+            <span className="text-neutral-500">Served by</span>
+            <span>{o.created_by_name}</span>
+          </div>
         </div>
-        {o.status === 'PAID' && (
-          <div className="mt-2 text-xs text-neutral-500">
-            <p>Paid by: <b>{METHOD[o.payment_method || '']}</b>{o.payment_ref ? ` (${o.payment_ref})` : ''}</p>
-            <p>Received by: {o.paid_by_name}</p>
+
+        {/* Items table */}
+        <div className="overflow-hidden rounded-2xl border border-black/20">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-neutral-50 text-xs text-neutral-500">
+                <th className="px-3 py-2 text-left">Item</th>
+                <th className="px-3 py-2 text-center">Qty</th>
+                <th className="px-3 py-2 text-right">U.Price</th>
+                <th className="px-3 py-2 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {o.items.map((i, k) => (
+                <tr key={k} className="border-t border-black/10">
+                  <td className="px-3 py-2">{i.name}</td>
+                  <td className="px-3 py-2 text-center">{i.qty}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{Math.round(i.unit_price).toLocaleString()}</td>
+                  <td className="px-3 py-2 text-right tabular-nums font-medium">{Math.round(i.line_total).toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-black/10 bg-neutral-50 font-bold">
+                <td colSpan={3} className="px-3 py-2 text-right">TOTAL</td>
+                <td className="px-3 py-2 text-right tabular-nums">{fmt(o.total)}</td>
+              </tr>
+              {(o.amount_paid ?? 0) > 0 && (
+                <tr className="text-green-700 text-xs">
+                  <td colSpan={3} className="px-3 py-1 text-right">Paid</td>
+                  <td className="px-3 py-1 text-right tabular-nums">{fmt(o.amount_paid!)}</td>
+                </tr>
+              )}
+              {outstanding > 0 && (
+                <tr className="text-red-700 text-xs font-semibold">
+                  <td colSpan={3} className="px-3 py-1 text-right">Outstanding</td>
+                  <td className="px-3 py-1 text-right tabular-nums">{fmt(outstanding)}</td>
+                </tr>
+              )}
+            </tfoot>
+          </table>
+        </div>
+
+        {o.status === 'PAID' && o.payment_method && (
+          <div className="rounded-2xl bg-green-50 px-4 py-3 text-sm space-y-0.5">
+            <p className="text-green-800">Paid via <b>{METHOD[o.payment_method] || o.payment_method}</b>{o.payment_ref ? ` · ${o.payment_ref}` : ''}</p>
+            {o.paid_by_name && <p className="text-green-700 text-xs">Received by {o.paid_by_name}</p>}
           </div>
         )}
-      </div>
-      <div className="no-print mt-4 space-y-3">
-        {o.status === 'PAID' && <button className="btn w-full" onClick={() => window.print()}>Print receipt</button>}
+
+        <ErrorText text={error} />
+
         {o.status === 'PENDING' && (
           <>
             <button className="btn-light w-full" onClick={() => setShowAdd(!showAdd)}>+ Add more items</button>
@@ -257,9 +354,8 @@ function BarDetail({ id, onClose, onChanged }: { id: string; onClose: () => void
               <input className="input" type="number" min="1" max={outstanding} placeholder={String(Math.round(outstanding))}
                 value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
             </Field>
-            <ErrorText text={error} />
             <button className="btn w-full" onClick={runPay} disabled={paying}>
-              {paying ? <><BtnSpinner /> Processing…</> : Number(payAmount) > 0 && Number(payAmount) < outstanding ? `Pay ${fmt(Number(payAmount))} (partial)` : `Confirm full payment - ${fmt(outstanding)}`}
+              {paying ? <><BtnSpinner /> Processing…</> : Number(payAmount) > 0 && Number(payAmount) < outstanding ? `Pay ${fmt(Number(payAmount))} (partial)` : `Confirm full payment — ${fmt(outstanding)}`}
             </button>
             {!showCancel
               ? <button className="w-full rounded-full py-2 text-sm text-red-700 hover:bg-red-50" onClick={() => setShowCancel(true)}>Cancel order</button>
@@ -502,7 +598,7 @@ function NewCaptainOrder({ onClose, onDone }: { onClose: () => void; onDone: (id
 
 function CaptainDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { user } = useAuth();
-  const { data: o, reload } = useLoad<ResFull>(`/reservations/${id}`);
+  const { data: o, reload, error: loadErr } = useLoad<ResFull>(`/reservations/${id}`);
   const [error, setError] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -512,19 +608,9 @@ function CaptainDetail({ id, onClose, onChanged }: { id: string; onClose: () => 
   const isManager = user!.role === 'MANAGER';
   const isSales = user!.role === 'SALES';
 
-  if (!o) return <Modal title="Captain Order" onClose={onClose}><Spinner /></Modal>;
-
   const updAdd = (i: number, f: 'desc' | 'qty' | 'price', v: string) =>
     setAddRows(addRows.map((r, k) => k === i ? { ...r, [f]: v } : r));
   const filledAdd = addRows.filter((r) => r.desc.trim() && Number(r.qty) > 0);
-
-  async function addItems() {
-    if (!filledAdd.length) return;
-    try {
-      await api(`/reservations/${id}/add-items`, { method: 'POST', body: { items: filledAdd.map((r) => ({ name: r.desc.trim(), qty: Number(r.qty), unitPrice: Number(r.price) })) } });
-      setAddRows([emptyRow(), emptyRow(), emptyRow()]); setShowAdd(false); await reload(); onChanged();
-    } catch (e: any) { setError(e.message); }
-  }
 
   async function act(path: string, body?: unknown) {
     try { await api(`/reservations/${id}/${path}`, { method: 'POST', body }); await reload(); onChanged(); setError(''); }
@@ -538,7 +624,6 @@ function CaptainDetail({ id, onClose, onChanged }: { id: string; onClose: () => 
   });
   const [approving, runApprove] = useBtn(() => act('approve'));
   const [cancelling, runCancel] = useBtn(() => act('cancel'));
-  const [notifying, runNotify] = useBtn(() => act('notify-ready'));
   const [addingItems, runAddItems] = useBtn(async () => {
     if (!filledAdd.length) return;
     try {
@@ -547,42 +632,45 @@ function CaptainDetail({ id, onClose, onChanged }: { id: string; onClose: () => 
     } catch (e: any) { setError(e.message); }
   });
 
+  if (loadErr) return <Modal title="Captain Order" onClose={onClose}><ErrorText text={loadErr} /></Modal>;
+  if (!o) return <Modal title="Captain Order" onClose={onClose}><Spinner /></Modal>;
+
   function print() {
     const order = o!;
-    const w = window.open('', '_blank')!;
+    const w = window.open('', '_blank', 'width=360,height=600');
+    if (!w) { setError('Please allow pop-ups to print the slip.'); return; }
     w.document.write(`<html><head><title>Captain Order ${order.number}</title><style>
-      @page{size:80mm auto;margin:4mm}
+      @page{size:auto;margin:3mm}
       *{box-sizing:border-box}
-      body{font-family:Arial,sans-serif;font-size:12px;padding:20px;max-width:420px;margin:auto;background:#fff}
-      .biz{font-weight:bold;font-size:13px;text-transform:uppercase}
-      .tel{font-size:11px}
-      .top-row{display:flex;justify-content:space-between;align-items:flex-start}
-      .order-no{text-align:center;font-size:15px;font-weight:bold;margin:8px 0 4px}
-      table{width:100%;border-collapse:collapse;margin-top:4px}
-      th,td{border:1px solid #000;padding:4px 5px;font-size:11px}
+      body{font-family:Arial,sans-serif;font-size:11px;padding:6px;width:100%;max-width:74mm;margin:0 auto;background:#fff;color:#000}
+      .biz{font-weight:bold;font-size:12px;text-transform:uppercase}
+      .top-row{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+      .order-no{text-align:center;font-size:12px;font-weight:bold;margin:6px 0 4px}
+      table{width:100%;border-collapse:collapse;margin-top:4px;table-layout:fixed}
+      th,td{border:1px solid #000;padding:3px 4px;font-size:10px;word-wrap:break-word}
       th{font-weight:bold;text-align:center}
-      td.qty{text-align:center;width:40px}
+      td.qty{text-align:center}
       td.desc{text-align:left}
-      td.price{text-align:right;width:65px}
+      td.price{text-align:right;white-space:nowrap}
       .total-row td{font-weight:bold;text-align:right}
     </style></head><body>
       <div class="top-row">
         <div>
           <div class="biz">${order.business_name}</div>
         </div>
-        <div style="text-align:right;font-size:12px">Date: ${order.reservation_date.replace(/^(\d{4})-(\d{2})-(\d{2}).*/, '$3/$2/$1')}</div>
+        <div style="text-align:right;font-size:10px;white-space:nowrap">Date: ${order.reservation_date.replace(/^(\d{4})-(\d{2})-(\d{2}).*/, '$3/$2/$1')}</div>
       </div>
-      <div class="order-no">CAPTAIN ORDER N&deg;<span style="display:inline-block;border-bottom:1px dotted #000;min-width:120px;margin-left:4px">${order.number}</span></div>
-      <div style="font-size:12px;margin:4px 0">Client<span style="display:inline-block;border-bottom:1px dotted #000;min-width:200px;margin-left:4px">${order.guest_name}${order.guest_surname ? ' ' + order.guest_surname : ''}</span></div>
+      <div class="order-no">CAPTAIN ORDER N&deg;<span style="display:inline-block;border-bottom:1px dotted #000;padding:0 4px;margin-left:3px">${order.number}</span></div>
+      <div style="font-size:10px;margin:4px 0">Client<span style="display:inline-block;border-bottom:1px dotted #000;padding:0 4px;margin-left:4px">${order.guest_name}${order.guest_surname ? ' ' + order.guest_surname : ''}</span></div>
       <table>
-        <thead><tr><th style="width:40px">Qty</th><th>Description</th><th style="width:65px">U.Price</th><th style="width:65px">T. Price</th></tr></thead>
+        <thead><tr><th style="width:28px">Qty</th><th>Description</th><th style="width:52px">U.Price</th><th style="width:54px">T. Price</th></tr></thead>
         <tbody>
           ${order.items.map((i: any) => `<tr><td class="qty">${i.qty}</td><td class="desc">${i.name}</td><td class="price">${Math.round(i.unit_price).toLocaleString()}</td><td class="price">${Math.round(i.line_total).toLocaleString()}</td></tr>`).join('')}
           <tr class="total-row"><td colspan="3" style="text-align:right">TOTAL</td><td style="text-align:right">${Math.round(order.total).toLocaleString()}</td></tr>
         </tbody>
       </table>
     </body></html>`);
-    w.document.close(); w.print();
+    w.document.close(); w.focus(); w.print();
   }
 
   return (

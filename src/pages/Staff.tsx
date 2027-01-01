@@ -37,6 +37,11 @@ export default function Staff() {
     await api(`/users/${p.id}`, { method: 'PATCH', body: { active: !p.active } });
     reload();
   });
+  const [deletingStaff, runDeleteStaff] = useBtn(async (p: Person) => {
+    if (!confirm(`Delete ${p.name}? This cannot be undone.`)) return;
+    await api(`/users/${p.id}`, { method: 'DELETE' });
+    reload();
+  });
 
   return (
     <>
@@ -82,7 +87,9 @@ export default function Staff() {
                             {p.active ? 'Paid / Active' : 'Unpaid'}
                           </span>
                         ) : (
-                          <Badge s={p.active ? 'PAID' : 'CANCELLED'} />
+                          <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${p.active ? 'bg-green-100 text-green-800' : 'bg-neutral-100 text-neutral-600'}`}>
+                            {p.active ? 'Active' : 'Inactive'}
+                          </span>
                         )}
                       </td>
                       <td className="td text-right">
@@ -93,6 +100,11 @@ export default function Staff() {
                             {p.active ? <IconToggleOn size={13} className="mr-1 inline text-green-600" /> : <IconToggleOff size={13} className="mr-1 inline text-neutral-400" />}
                             {toggling ? <BtnSpinner /> : isAdmin ? (p.active ? 'Mark unpaid' : 'Mark paid') : (p.active ? 'Turn off' : 'Turn on')}
                           </button>
+                          {!isAdmin && (
+                            <button className="btn-light text-red-600" onClick={() => runDeleteStaff(p)} disabled={deletingStaff}>
+                              {deletingStaff ? <BtnSpinner /> : 'Delete'}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

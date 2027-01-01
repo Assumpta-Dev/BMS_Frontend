@@ -8,6 +8,7 @@ export interface Item {
   id: string; name: string; category: string; sub_category: string | null;
   department: string; unit_price: number; stocked: number; sold: number;
   min_stock_level: number; remaining: number; stock_value: number; sold_value: number;
+  open_stock?: number; add_stock?: number; out_stock?: number;
 }
 
 type Dept = 'BAR' | 'KITCHEN' | 'HOUSEKEEPING';
@@ -115,23 +116,29 @@ function DeptTable({ items, dept, onRestock, onEdit, onTransfer, onConsume, load
                 <tr className="bg-neutral-100">
                   <th className="px-2 py-2 text-xs font-medium text-neutral-500 text-left">Item</th>
                   <th className="px-2 py-2 text-xs font-medium text-neutral-500 text-center">Unit price</th>
-                  <th className="px-2 py-2 text-xs font-medium text-neutral-500 text-center">Stocked</th>
+                  <th className="px-2 py-2 text-xs font-medium text-neutral-500 text-center">Open</th>
+                  <th className="px-2 py-2 text-xs font-medium text-neutral-500 text-center">Add</th>
                   <th className="px-2 py-2 text-xs font-medium text-neutral-500 text-center">Out</th>
-                  <th className="px-2 py-2 text-xs font-medium text-neutral-500 text-center">Remaining</th>
+                  <th className="px-2 py-2 text-xs font-medium text-neutral-500 text-center">Close</th>
                   <th className="px-2 py-2 text-xs font-medium text-neutral-500 text-center">Value</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {rows.map((i) => (
+                {rows.map((i) => {
+                  const open = i.open_stock ?? i.stocked;
+                  const add = i.add_stock ?? 0;
+                  const out = i.out_stock ?? i.sold;
+                  return (
                   <tr key={i.id} className="border-t border-black/5">
                     <td className="td font-medium">
                       {i.name}
                       {i.sub_category && <span className="ml-1 text-xs text-neutral-400">({i.sub_category})</span>}
                     </td>
                     <td className="td text-center tabular-nums">{fmt(i.unit_price)}</td>
-                    <td className="td text-center tabular-nums">{i.stocked}</td>
-                    <td className="td text-center tabular-nums">{i.sold}</td>
+                    <td className="td text-center tabular-nums">{open}</td>
+                    <td className="td text-center tabular-nums text-green-700">{add > 0 ? `+${add}` : 0}</td>
+                    <td className="td text-center tabular-nums">{out}</td>
                     <td className={`td text-center font-semibold tabular-nums ${i.remaining <= i.min_stock_level ? 'text-red-600' : ''}`}>
                       {i.remaining}
                       {i.remaining <= i.min_stock_level && <IconWarning size={12} className="ml-1 inline" />}
@@ -146,7 +153,8 @@ function DeptTable({ items, dept, onRestock, onEdit, onTransfer, onConsume, load
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

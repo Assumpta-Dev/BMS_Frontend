@@ -331,8 +331,8 @@ function WriteBarReport({ existingReport, onClose, onDone }: { existingReport?: 
           itemName: item.name,
           category: cat,
           unitPrice: item.unit_price,
-          openingStock: String(item.opening_stock ?? item.remaining),
-          addedStock: String(item.added_stock ?? 0),
+          openingStock: String(item.remaining),
+          addedStock: '0',
           stockOut: '0',
           fromInventory: true,
         });
@@ -354,6 +354,9 @@ function WriteBarReport({ existingReport, onClose, onDone }: { existingReport?: 
   const grossTotal = barSales + kitchenSalesNum;
   const totalDamages = Number(damages) || 0;
   const totalCredits = Number(credits) || 0;
+  const netExpected = Math.max(0, grossTotal - totalDamages);
+  const accountedTotal = (Number(payment.cashInHand) || 0) + (Number(payment.momoPaid) || 0) + (Number(payment.totalDebit) || 0);
+  const balanceDiff = accountedTotal - netExpected;
 
   const invCategories = inv ? Object.keys(inv) : [];
   const extraCats = [...new Set(lines.map((l) => l.category))].filter((c) => !invCategories.includes(c));
@@ -428,16 +431,6 @@ function WriteBarReport({ existingReport, onClose, onDone }: { existingReport?: 
                         )),
                       ];
                     })}
-                    <tr className="border-t-2 border-neutral-300 bg-red-50">
-                      <td colSpan={2} className="px-2 py-1 font-semibold text-red-800">Damages</td>
-                      <td colSpan={5} className="px-1 py-1"><input className="input py-0.5 w-full" style={{ fontSize: '13px' }} placeholder="Description" value={damagesNote} onChange={(e) => setDamagesNote(e.target.value)} /></td>
-                      <td colSpan={2} className="px-1 py-1"><input className="input w-24 py-0.5 text-right" style={{ fontSize: '13px' }} type="number" min="0" value={damages} onChange={(e) => setDamages(e.target.value)} /></td>
-                    </tr>
-                    <tr className="bg-amber-50">
-                      <td colSpan={2} className="px-2 py-1 font-semibold text-amber-800">Credits</td>
-                      <td colSpan={5} className="px-1 py-1"><input className="input py-0.5 w-full" style={{ fontSize: '13px' }} placeholder="Who took on credit and what" value={creditsNote} onChange={(e) => setCreditsNote(e.target.value)} /></td>
-                      <td colSpan={2} className="px-1 py-1"><input className="input w-24 py-0.5 text-right" style={{ fontSize: '13px' }} type="number" min="0" value={credits} onChange={(e) => setCredits(e.target.value)} /></td>
-                    </tr>
                     <tr className="bg-neutral-800 text-white">
                       <td colSpan={7} className="px-2 py-1 text-right font-bold">Total Bar Sales</td>
                       <td colSpan={2} className="px-1 py-1 text-right font-bold">{fmt(barSales)}</td>
@@ -471,6 +464,16 @@ function WriteBarReport({ existingReport, onClose, onDone }: { existingReport?: 
                 <span>Gross Total Sales</span>
                 <span className="tabular-nums">{fmt(grossTotal)} RWF</span>
               </div>
+              <div className="flex items-center gap-3">
+                <span className="flex-1 text-sm text-red-700">Less: Damages</span>
+                <input className="input w-36 text-right" type="number" min="0" value={damages} onChange={(e) => setDamages(e.target.value)} placeholder="0" />
+                <span className="text-sm text-neutral-500">RWF</span>
+              </div>
+              <input className="input w-full text-sm" placeholder="Damages description (what was damaged)..." value={damagesNote} onChange={(e) => setDamagesNote(e.target.value)} />
+              <div className="flex items-center justify-between border-t border-black/10 pt-2 text-sm font-bold">
+                <span>Net Expected Sales</span>
+                <span className="tabular-nums">{fmt(netExpected)} RWF</span>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-black/10 p-4 space-y-3">
@@ -479,7 +482,7 @@ function WriteBarReport({ existingReport, onClose, onDone }: { existingReport?: 
                 ['cashInHand', 'Total Cash Paid in Hand'],
                 ['momoPaid', 'Total Cash Paid on MoMo'],
                 ['momoBalance', 'Balance on MoMo'],
-                ['totalDebit', 'Total Debit'],
+                ['totalDebit', 'Total Debit / Debtors'],
               ] as [keyof PaymentSummary, string][]).map(([key, label]) => (
                 <div key={key} className="flex items-center gap-3">
                   <span className="flex-1 text-sm">{label}</span>
@@ -487,6 +490,16 @@ function WriteBarReport({ existingReport, onClose, onDone }: { existingReport?: 
                   <span className="text-sm text-neutral-500">RWF</span>
                 </div>
               ))}
+              <div className="flex items-center justify-between border-t border-black/10 pt-2 text-sm font-semibold">
+                <span>Total Accounted (Cash + MoMo + Debit)</span>
+                <span className="tabular-nums">{fmt(accountedTotal)} RWF</span>
+              </div>
+              <div className={`flex items-center justify-between text-sm font-bold ${balanceDiff === 0 ? 'text-green-700' : 'text-amber-700'}`}>
+                <span>Balance (Accounted − Net Expected)</span>
+                <span className="tabular-nums">
+                  {balanceDiff === 0 ? 'Balanced (0 RWF)' : `${balanceDiff > 0 ? '+' : '-'}${fmt(Math.abs(balanceDiff))} RWF`}
+                </span>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-black/10 p-4 space-y-3">

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { Badge, day, Empty, fmt, PageHead, Spinner, useLoad, when, useBtn, BtnSpinner } from '../ui';
+import { Badge, day, Empty, fmt, PageHead, Paginate, Spinner, useLoad, usePaginate, when, useBtn, BtnSpinner } from '../ui';
 import { IconKitchen, IconRefresh, IconCaptain, IconBell } from '../Icons';
 
 interface TicketItem { id: string; name: string; qty: number; notes: string | null; status: string }
@@ -36,33 +36,34 @@ const STATUS_COLOR: Record<string, string> = {
 const CAP_COLOR: Record<string, string> = {
   PENDING:   'bg-amber-100 text-amber-800',
   APPROVED:  'bg-green-100 text-green-800',
+  CONFIRMED: 'bg-green-100 text-green-800',
   CANCELLED: 'bg-red-100 text-red-800',
 };
 
-type Tab = 'tickets' | 'captain';
+type Tab = 'captain' | 'tickets';
 
 export default function Kitchen() {
-  const [tab, setTab] = useState<Tab>('tickets');
+  const [tab, setTab] = useState<Tab>('captain');
   return (
     <>
-      <PageHead title="Kitchen" hint="Food preparation tickets and captain orders." />
+      <PageHead title="Kitchen" hint="Captain orders and food preparation tickets. Drink (bar) orders remain in Services." />
       <div className="mb-5 flex gap-1 rounded-full bg-white/70 p-1 ring-1 ring-black/5 w-fit">
-        <button onClick={() => setTab('tickets')}
-          className={`flex items-center gap-2 rounded-full px-5 py-2 text-sm font-medium transition ${tab === 'tickets' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-black/5'}`}>
-          <IconKitchen size={14} />Tickets
-        </button>
         <button onClick={() => setTab('captain')}
           className={`flex items-center gap-2 rounded-full px-5 py-2 text-sm font-medium transition ${tab === 'captain' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-black/5'}`}>
           <IconCaptain size={14} />Captain Orders
         </button>
+        <button onClick={() => setTab('tickets')}
+          className={`flex items-center gap-2 rounded-full px-5 py-2 text-sm font-medium transition ${tab === 'tickets' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-black/5'}`}>
+          <IconKitchen size={14} />Food Tickets
+        </button>
       </div>
-      {tab === 'tickets' ? <TicketsView /> : <CaptainOrdersView />}
+      {tab === 'captain' ? <CaptainOrdersView /> : <TicketsView />}
     </>
   );
 }
 
 function TicketsView() {
-  const { data, loading, reload } = useLoad<Ticket[]>('/kitchen/tickets');
+  const { data, loading, reload } = useLoad<Ticket[]>('/kitchen/tickets?department=KITCHEN');
   const [advancingId, setAdvancingId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [, runAdvance] = useBtn(async (ticket: Ticket) => {
@@ -150,6 +151,7 @@ function CaptainOrdersView() {
   const { data, loading, reload } = useLoad<ResRow[]>('/reservations?type=CAPTAIN');
   const [openId, setOpenId] = useState<string | null>(null);
   const open = data?.find(r => r.id === openId) ?? null;
+  const { slice, page, total: pages, setPage } = usePaginate(data || []);
 
   return (
     <>
@@ -168,7 +170,7 @@ function CaptainOrdersView() {
               <th className="th text-right">Total</th>
             </tr></thead>
             <tbody>
-              {data.map((r) => (
+              {slice.map((r) => (
                 <tr key={r.id} onClick={() => setOpenId(r.id)} className="cursor-pointer border-t border-black/5 hover:bg-black/[0.03]">
                   <td className="td font-medium">{r.number}<div className="text-xs font-normal text-neutral-500">{when(r.created_at)}</div></td>
                   <td className="td font-medium">{r.guest_name}{r.guest_surname ? ` ${r.guest_surname}` : ''}</td>
@@ -182,23 +184,35 @@ function CaptainOrdersView() {
           </table>
         )}
       </div>
+      <Paginate page={page} total={pages} onChange={setPage} />
       {open && (
-        <CaptainOrderDetail order={open} onClose={() => setOpenId(null)} />
+        <CaptainOrderDetail order={open} onClose={() => setOpenId(null)} onChanged={reload} />
       )}
     </>
   );
 }
 
-function CaptainOrderDetail({ order: o, onClose }: { order: ResRow; onClose: () => void }) {
+function CaptainOrderDetail({ order: o, onClose, onChanged }: { order: ResRow; onClose: () => void; onChanged: () => void }) {
   const { data: full, loading } = useLoad<ResRow>(`/reservations/${o.id}`);
   const [notified, setNotified] = useState(false);
+  const [status, setStatus] = useState(o.status);
+  const [error, setError] = useState('');
   const { user } = useAuth();
   const items = full?.items ?? [];
+  const [approving, runApprove] = useBtn(async () => {
+    setError('');
+    try {
+      await api(`/reservations/${o.id}/approve`, { method: 'POST' });
+      setStatus('APPROVED');
+      onChanged();
+    } catch (e: any) { setError(e.message); }
+  });
   const [notifying, runNotify] = useBtn(async () => {
+    setError('');
     try {
       await api(`/reservations/${o.id}/notify-ready`, { method: 'POST' });
       setNotified(true);
-    } catch {}
+    } catch (e: any) { setError(e.message); }
   });
 
   return (
@@ -250,13 +264,25 @@ function CaptainOrderDetail({ order: o, onClose }: { order: ResRow; onClose: () 
           </table>
         )}
 
+        {error && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
+
+        {status === 'PENDING' && (
+          <button
+            onClick={runApprove}
+            disabled={approving}
+            className="mt-4 btn-light w-full disabled:opacity-60"
+          >
+            {approving ? <><BtnSpinner /> Approving…</> : 'Approve captain order'}
+          </button>
+        )}
+
         <button
           onClick={runNotify}
-          disabled={notified || notifying}
-          className="mt-4 btn w-full disabled:opacity-60"
+          disabled={notified || notifying || status === 'CANCELLED'}
+          className="mt-2 btn w-full disabled:opacity-60"
         >
           <IconBell size={15} className="mr-1 inline" />
-          {notified ? 'Sales notified' : notifying ? <><BtnSpinner /> Notifying…</> : 'Notify sales — order ready for pickup'}
+          {notified ? 'Services notified' : notifying ? <><BtnSpinner /> Notifying…</> : 'Notify services — order ready for pickup'}
         </button>
 
         <button onClick={onClose} className="mt-2 w-full rounded-full py-2 text-sm text-neutral-500 hover:bg-black/5">Close</button>

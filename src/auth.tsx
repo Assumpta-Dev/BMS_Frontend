@@ -2,12 +2,23 @@ import { createContext, ReactNode, useContext, useEffect, useState } from 'react
 import { api } from './api';
 
 export type Role = 'SYSTEM_ADMIN' | 'MANAGER' | 'RECEPTION' | 'SALES' | 'KITCHEN' | 'STORE_MANAGER';
-export interface User { id: string; name: string; email: string; role: Role; businessName: string | null; businessPhone: string | null; businessAddress: string | null; }
+export interface User { id: string; name: string; email: string; role: Role; businessName: string | null; businessPhone: string | null; businessAddress: string | null; subscriptionActive?: boolean; }
 
 const USER_KEY = 'bms_user';
 
+const VALID_ROLES = new Set<Role>(['SYSTEM_ADMIN', 'MANAGER', 'RECEPTION', 'SALES', 'KITCHEN', 'STORE_MANAGER']);
+
 function readCached(): User | null {
-  try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; }
+  try {
+    const raw = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+    if (raw && typeof raw.id === 'string' && typeof raw.name === 'string' && VALID_ROLES.has(raw.role)) {
+      return raw as User;
+    }
+    localStorage.removeItem(USER_KEY);
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 interface AuthCtx {

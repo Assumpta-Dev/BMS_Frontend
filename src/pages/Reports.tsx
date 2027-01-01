@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { Badge, Empty, Field, fmt, Modal, PageHead, Spinner, useLoad, when, useBtn, BtnSpinner } from '../ui';
+import { Badge, Empty, Field, fmt, Modal, PageHead, Paginate, Spinner, useLoad, usePaginate, when, useBtn, BtnSpinner } from '../ui';
 import { IconPrint, IconClose } from '../Icons';
 
 interface AnyReport {
@@ -23,6 +23,7 @@ interface AnyReport {
   created_at: string;
   reviewed_at: string | null;
   author_name: string;
+  submitted_by?: string | null;
   author_role: string;
 }
 interface Line {
@@ -30,7 +31,7 @@ interface Line {
   unit_price: number; opening_stock: number; added_stock: number; closing_stock: number;
   stock_out: number; line_total: number;
 }
-interface InvItem { id: string; name: string; unit_price: number; remaining: number; }
+interface InvItem { id: string; name: string; unit_price: number; remaining: number; opening_stock?: number; added_stock?: number; }
 
 // Accepts 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:...' — always returns '2026-12-26 - Tue'
 function fmtDate(raw: string) {
@@ -48,7 +49,7 @@ function mergeReports(text: any[], bar: any[]): AnyReport[] {
 }
 
 const ROLE_LABEL: Record<string, string> = {
-  SALES: 'Sales', RECEPTION: 'Reception', MANAGER: 'Manager',
+  SALES: 'Services', RECEPTION: 'Reception', MANAGER: 'Manager',
   KITCHEN: 'Kitchen', STORE_MANAGER: 'Store Manager',
 };
 
@@ -64,6 +65,7 @@ export default function Reports() {
   const all = mergeReports(textReports || [], barReports || []);
   const unread = all.filter((r) => r.status === 'SUBMITTED' && !r.opened_at).length;
   const loading = loadingText || (isSales || isManager ? loadingBar : false);
+  const { slice, page, total: pages, setPage } = usePaginate(all);
 
   const [writing, setWriting] = useState(false);
   const [open, setOpen] = useState<AnyReport | null>(null);
@@ -97,7 +99,7 @@ export default function Reports() {
       <div className="card p-2">
         {loading ? <Spinner /> : !all.length
           ? <Empty text={isManager ? 'No reports submitted yet.' : 'You have not submitted any reports yet.'} />
-          : all.map((r) => {
+          : slice.map((r) => {
             const unreadItem = r.status === 'SUBMITTED' && !r.opened_at && isManager;
             return (
               <button key={`${r.kind}-${r.id}`} onClick={() => openReport(r)}
@@ -119,6 +121,7 @@ export default function Reports() {
             );
           })}
       </div>
+      <Paginate page={page} total={pages} onChange={setPage} />
 
       {writing && isSales && (
         <WriteBarReport onClose={() => setWriting(false)} onDone={() => { setWriting(false); reload(); }} />
@@ -139,7 +142,9 @@ export default function Reports() {
 // -- TEXT REPORT --------------------------------------------------------------
 
 function WriteTextReport({ report, onClose, onDone }: { report?: AnyReport; onClose: () => void; onDone: () => void }) {
+  const { user } = useAuth();
   const [title, setTitle] = useState(report?.title || '');
+  const [doneBy, setDoneBy] = useState(report?.submitted_by ?? user?.name ?? '');
   const [body, setBody] = useState(report?.body || '');
   const [error, setError] = useState('');
   const [busy, runSave] = useBtn(async (submit: boolean) => {
@@ -148,9 +153,9 @@ function WriteTextReport({ report, onClose, onDone }: { report?: AnyReport; onCl
     setError('');
     try {
       if (report) {
-        await api(`/reports/${report.id}`, { method: 'PATCH', body: { title, body, status: submit ? 'SUBMITTED' : undefined } });
+        await api(`/reports/${report.id}`, { method: 'PATCH', body: { title, body, submittedBy: doneBy, status: submit ? 'SUBMITTED' : undefined } });
       } else {
-        await api('/reports', { method: 'POST', body: { title, body, kind: 'HANDOVER', status: submit ? 'SUBMITTED' : 'DRAFT' } });
+        await api('/reports', { method: 'POST', body: { title, body, submittedBy: doneBy, kind: 'HANDOVER', status: submit ? 'SUBMITTED' : 'DRAFT' } });
       }
       onDone();
     } catch (e: any) { setError(e.message); }
@@ -160,6 +165,7 @@ function WriteTextReport({ report, onClose, onDone }: { report?: AnyReport; onCl
     <Modal title={report ? 'Edit Report' : 'New Report'} onClose={onClose}>
       <div className="space-y-3">
         <Field label="Title *"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. End of shift handover" /></Field>
+        <Field label="Done by (your name)"><input className="input" value={doneBy} onChange={(e) => setDoneBy(e.target.value)} placeholder="Employee name who worked this shift" /></Field>
         <Field label="Report details">
           <textarea className="input min-h-[120px]" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Describe what happened during your shift..." />
         </Field>
@@ -259,9 +265,11 @@ interface PaymentSummary {
 }
 
 function WriteBarReport({ existingReport, onClose, onDone }: { existingReport?: AnyReport; onClose: () => void; onDone: () => void }) {
+  const { user } = useAuth();
   const { data: inv } = useLoad<Record<string, InvItem[]>>('/bar-reports/inventory');
   const [step, setStep] = useState<1 | 2>(1);
   const [reportDate, setReportDate] = useState(existingReport?.report_date ?? new Date().toISOString().slice(0, 10));
+  const [doneBy, setDoneBy] = useState(existingReport?.submitted_by ?? user?.name ?? '');
   const [damages, setDamages] = useState(String(existingReport?.damages ?? '0'));
   const [damagesNote, setDamagesNote] = useState(existingReport?.damages_note ?? '');
   const [credits, setCredits] = useState(String(existingReport?.credits ?? '0'));
@@ -291,6 +299,7 @@ function WriteBarReport({ existingReport, onClose, onDone }: { existingReport?: 
         totalDebit: Number(payment.totalDebit) || 0,
         debtors: payment.debtors || null,
         expensesNote: payment.expensesNote || null,
+        submittedBy: doneBy,
       };
       if (existingReport) {
         await api(`/bar-reports/${existingReport.id}`, { method: 'PATCH', body });
@@ -317,7 +326,16 @@ function WriteBarReport({ existingReport, onClose, onDone }: { existingReport?: 
     const draft: DraftLine[] = [];
     for (const [cat, items] of Object.entries(grouped))
       for (const item of items)
-        draft.push({ itemId: item.id, itemName: item.name, category: cat, unitPrice: item.unit_price, openingStock: String(item.remaining), addedStock: '0', stockOut: '0', fromInventory: true });
+        draft.push({
+          itemId: item.id,
+          itemName: item.name,
+          category: cat,
+          unitPrice: item.unit_price,
+          openingStock: String(item.opening_stock ?? item.remaining),
+          addedStock: String(item.added_stock ?? 0),
+          stockOut: '0',
+          fromInventory: true,
+        });
     return draft;
   }
 
@@ -360,6 +378,7 @@ function WriteBarReport({ existingReport, onClose, onDone }: { existingReport?: 
           <>
             <div className="flex flex-wrap items-end gap-3">
               <Field label="Date"><input className="input w-40" type="date" value={reportDate} onChange={(e) => setReportDate(e.target.value)} /></Field>
+              <Field label="Done by (your name)"><input className="input w-56" value={doneBy} onChange={(e) => setDoneBy(e.target.value)} placeholder="Employee name" /></Field>
               <button className="btn-light" onClick={addCustomLine}>+ Add row</button>
             </div>
             {!lines.length && !inv && <p className="text-sm text-neutral-500">Loading inventory…</p>}

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { Badge, day, Empty, ErrorText, Field, fmt, METHOD, Modal, PageHead, Spinner, useLoad, when, useBtn, BtnSpinner } from '../ui';
+import { Badge, day, Empty, ErrorText, Field, fmt, METHOD, Modal, PageHead, Paginate, Spinner, useLoad, usePaginate, when, useBtn, BtnSpinner } from '../ui';
 import { IconBar, IconCaptain, IconPrint } from '../Icons';
 import type { Item } from './Inventory';
 
@@ -70,6 +70,7 @@ function BarOrdersTab() {
   const { data, loading, reload } = useLoad<Row[]>('/orders');
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const { slice, page, total: pages, setPage } = usePaginate(data || []);
   return (
     <>
       <div className="mb-4 flex justify-end"><button className="btn" onClick={() => setCreating(true)}>New order</button></div>
@@ -78,7 +79,7 @@ function BarOrdersTab() {
           <table className="w-full">
             <thead><tr><th className="th">No.</th><th className="th">Customer</th><th className="th">Taken by</th><th className="th">Status</th><th className="th text-right">Total</th></tr></thead>
             <tbody>
-              {data.map((o) => (
+              {slice.map((o) => (
                 <tr key={o.id} onClick={() => setOpenId(o.id)} className="cursor-pointer border-t border-black/5 hover:bg-black/[0.03]">
                   <td className="td font-medium">{o.number}<div className="text-xs font-normal text-neutral-500">{when(o.created_at)}</div></td>
                   <td className="td">{o.customer || '—'}{o.table_no ? ` (table ${o.table_no})` : ''}</td>
@@ -91,6 +92,7 @@ function BarOrdersTab() {
           </table>
         )}
       </div>
+      <Paginate page={page} total={pages} onChange={setPage} />
       {creating && <NewOrder onClose={() => setCreating(false)} onDone={(id) => { setCreating(false); reload(); setOpenId(id); }} />}
       {openId && <BarDetail id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
     </>
@@ -159,6 +161,7 @@ function NewOrder({ onClose, onDone }: { onClose: () => void; onDone: (id: strin
 }
 
 function BarDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+  const { user } = useAuth();
   const { data: o, reload, error: loadErr } = useLoad<Full>(`/orders/${id}`);
   const { data: inventory } = useLoad<Item[]>('/inventory');
   const [method, setMethod] = useState('CASH');
@@ -190,6 +193,11 @@ function BarDetail({ id, onClose, onChanged }: { id: string; onClose: () => void
     await act('cancel', { reason: cancelReason });
   });
   const [paying, runPay] = useBtn(async () => act('pay', { method, ref, amount: Number(payAmount) || outstanding }));
+  const [deleting, runDelete] = useBtn(async () => {
+    if (!confirm(`Delete order ${o?.number}? This cannot be undone.`)) return;
+    try { await api(`/orders/${id}`, { method: 'DELETE' }); onChanged(); onClose(); }
+    catch (e: any) { setError(e.message); }
+  });
 
   if (loadErr) return <Modal title="Order" onClose={onClose}><ErrorText text={loadErr} /></Modal>;
   if (!o) return <Modal title="Order" onClose={onClose}><Spinner /></Modal>;
@@ -246,12 +254,19 @@ function BarDetail({ id, onClose, onChanged }: { id: string; onClose: () => void
   return (
     <Modal title={`Order ${o.number}`} onClose={onClose}>
       <div className="space-y-4">
-        {/* Header row: status + print */}
-        <div className="flex items-center justify-between">
+        {/* Header row: status + print + delete */}
+        <div className="flex items-center justify-between gap-2">
           <Badge s={o.status} />
-          <button className="btn-light text-xs" onClick={printReceipt}>
-            <IconPrint size={13} className="inline mr-1" />Print receipt
-          </button>
+          <div className="flex items-center gap-2">
+            {(user?.role === 'MANAGER' || o.status === 'PENDING' || o.status === 'CANCELLED') && (
+              <button className="btn-light text-xs text-red-700" onClick={runDelete} disabled={deleting}>
+                {deleting ? <BtnSpinner /> : 'Delete'}
+              </button>
+            )}
+            <button className="btn-light text-xs" onClick={printReceipt}>
+              <IconPrint size={13} className="inline mr-1" />Print receipt
+            </button>
+          </div>
         </div>
 
         {/* Order info */}
@@ -383,6 +398,7 @@ function CaptainOrdersTab() {
   const { data, loading, reload } = useLoad<ResRow[]>('/reservations?type=CAPTAIN');
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const { slice, page, total: pages, setPage } = usePaginate(data || []);
   return (
     <>
       <div className="mb-4 flex justify-end">
@@ -399,7 +415,7 @@ function CaptainOrdersTab() {
               <th className="th text-right">Total</th>
             </tr></thead>
             <tbody>
-              {data.map((r) => (
+              {slice.map((r) => (
                 <tr key={r.id} onClick={() => setOpenId(r.id)} className="cursor-pointer border-t border-black/5 hover:bg-black/[0.03]">
                   <td className="td font-medium">{r.number}<div className="text-xs font-normal text-neutral-500">{when(r.created_at)}</div></td>
                   <td className="td font-medium">{r.guest_name}{r.guest_surname ? ` ${r.guest_surname}` : ''}</td>
@@ -412,6 +428,7 @@ function CaptainOrdersTab() {
           </table>
         )}
       </div>
+      <Paginate page={page} total={pages} onChange={setPage} />
       {creating && <NewCaptainOrder onClose={() => setCreating(false)} onDone={(id) => { setCreating(false); reload(); setOpenId(id); }} />}
       {openId && <CaptainDetail id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
     </>
@@ -422,6 +439,7 @@ function ReservationsTabInner({ label, type }: { label: string; type: string }) 
   const { data, loading, reload } = useLoad<ResRow[]>(`/reservations?type=${type}`);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const { slice, page, total: pages, setPage } = usePaginate(data || []);
   return (
     <>
       <div className="mb-4 flex justify-end">
@@ -438,7 +456,7 @@ function ReservationsTabInner({ label, type }: { label: string; type: string }) 
               </tr>
             </thead>
             <tbody>
-              {data.map((r) => {
+              {slice.map((r) => {
                 const paid = r.advance_paid + r.remaining_paid;
                 const balance = r.total - paid;
                 return (
@@ -461,6 +479,7 @@ function ReservationsTabInner({ label, type }: { label: string; type: string }) 
           </table>
         )}
       </div>
+      <Paginate page={page} total={pages} onChange={setPage} />
       {creating && <NewReservationOrder onClose={() => setCreating(false)} onDone={(id) => { setCreating(false); reload(); setOpenId(id); }} />}
       {openId && <CaptainDetail id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
     </>

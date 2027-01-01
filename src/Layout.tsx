@@ -22,12 +22,16 @@ function useUnreadCount() {
     }
     load();
     const t = setInterval(load, 30000);
-    return () => clearInterval(t);
+    window.addEventListener('notifications-updated', load);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('notifications-updated', load);
+    };
   }, []);
   return count;
 }
 
-function SalesNotifLink() {
+function NotifLink() {
   const unread = useUnreadCount();
   return (
     <NavLink to="/notifications"
@@ -74,6 +78,7 @@ const NAV: Record<Role, NavItem[]> = {
   SALES: [
     { to: '/', label: 'Overview', Icon: IconOverview },
     { to: '/orders', label: 'Bar & Restaurant', Icon: IconBar },
+    { to: '/inventory', label: 'Inventory', Icon: IconInventory },
     { to: '/reports', label: 'My Reports', Icon: IconReports },
     { to: '/expenses', label: 'Requisitions', Icon: IconExpenses },
   ],
@@ -91,7 +96,7 @@ const NAV: Record<Role, NavItem[]> = {
 };
 
 const ROLE_NAME: Record<Role, string> = {
-  SYSTEM_ADMIN: 'System Admin', MANAGER: 'Manager', RECEPTION: 'Reception', SALES: 'Sales', KITCHEN: 'Kitchen', STORE_MANAGER: 'Store Manager',
+  SYSTEM_ADMIN: 'System Admin', MANAGER: 'Manager', RECEPTION: 'Reception', SALES: 'Services', KITCHEN: 'Kitchen', STORE_MANAGER: 'Store Manager',
 };
 
 export default function Layout({ children }: { children: ReactNode }) {
@@ -102,10 +107,10 @@ export default function Layout({ children }: { children: ReactNode }) {
       <aside className="no-print flex shrink-0 flex-col bg-[#14171c] p-4 text-neutral-300 md:sticky md:top-0 md:h-screen md:w-60">
         <div className="mb-2 px-2 md:mb-8">
           <p className="truncate text-lg font-semibold text-white">{user.businessName || 'Business System'}</p>
-          <p className="text-xs text-neutral-400">{ROLE_NAME[user.role]}</p>
+          <p className="text-xs text-neutral-400">{ROLE_NAME[user.role] ?? user.role}</p>
         </div>
-        <nav className="flex gap-1 overflow-x-auto md:flex-col">
-          {NAV[user.role].map((n) => (
+        <nav className="nav-scroll flex gap-1 overflow-x-auto md:min-h-0 md:flex-1 md:flex-col md:overflow-x-visible md:overflow-y-auto md:pr-1">
+          {(NAV[user.role] ?? []).map((n) => (
             <NavLink
               key={n.to} to={n.to} end={n.to === '/'}
               className={({ isActive }) =>
@@ -114,9 +119,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               <n.Icon size={16} />{n.label}
             </NavLink>
           ))}
-          {user.role === 'SALES' && <SalesNotifLink />}
-          {user.role === 'KITCHEN' && <SalesNotifLink />}
-          {user.role === 'STORE_MANAGER' && <SalesNotifLink />}
+          {user.role !== 'SYSTEM_ADMIN' && <NotifLink />}
         </nav>
         <div className="mt-3 border-t border-white/10 pt-3 md:mt-auto">
           <p className="truncate px-2 text-sm text-white">{user.name}</p>
@@ -125,7 +128,16 @@ export default function Layout({ children }: { children: ReactNode }) {
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 p-4 md:p-8">{children}</main>
+      <main className="min-w-0 flex-1 p-4 md:p-8">
+        {user.role !== 'SYSTEM_ADMIN' && user.subscriptionActive === false && (
+          <div className="no-print mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-sm">
+            <p>
+              <span className="font-semibold">Subscription Notice:</span> Your business subscription has expired. Please complete your renewal payment to continue uninterrupted access.
+            </p>
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }

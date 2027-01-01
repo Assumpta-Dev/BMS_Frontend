@@ -1,9 +1,29 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { Badge, Empty, fmt, METHOD, PageHead, Spinner, useLoad, when, day } from '../ui';
+import { DailyPeriodCard, type PeriodRange } from '../DailyPeriodCard';
+
+const REV_COLS_MANAGER = [
+  { key: 'orders', label: 'Orders' },
+  { key: 'bookings', label: 'Bookings' },
+  { key: 'reservations', label: 'Reservations' },
+  { key: 'captain', label: 'Captain' },
+];
+const REV_COLS_SALES = [
+  { key: 'orders', label: 'Orders' },
+  { key: 'captain', label: 'Captain' },
+];
+const EXP_COLS = [
+  { key: 'approved', label: 'Approved' },
+  { key: 'pending', label: 'Pending req.' },
+];
 
 interface Data {
   stats: { label: string; value: number; money?: boolean }[];
+  todayDate?: string;
+  weeklyRevenue?: PeriodRange;
+  weeklyExpenses?: PeriodRange | null;
   byMethod?: { method: string; count: number; total: number }[];
   recent?: { id: string; number: string; customer: string | null; status: string; total: number; created_at: string }[];
   lowStock?: { name: string; remaining: number }[];
@@ -54,8 +74,12 @@ function LineChart({ data }: { data: { day: string; revenue: number }[] }) {
       <path d={area} fill="url(#rev-grad)" />
       {/* Line */}
       <path d={path} fill="none" stroke="#6366f1" strokeWidth="2" strokeLinejoin="round" />
-      {/* Dots */}
-      {xs.map((x, i) => <circle key={i} cx={x} cy={ys[i]} r="3" fill="#6366f1" />)}
+      {/* Dots with hover tooltips */}
+      {xs.map((x, i) => (
+        <circle key={i} cx={x} cy={ys[i]} r="3.5" fill="#4f46e5" stroke="#fff" strokeWidth="1.5">
+          <title>{`${data[i]?.day}: ${fmt(data[i]?.revenue || 0)}`}</title>
+        </circle>
+      ))}
       {/* X labels */}
       {xLabels.map((i) => (
         <text key={i} x={xs[i]} y={H - 6} textAnchor="middle" fontSize="9" fill="#9ca3af">
@@ -122,6 +146,40 @@ function BarSpark({ items }: { items: { name: string; value: number; sub?: strin
   );
 }
 
+// ── Stacked proportional bar ────────────────────────────────────────────────
+function SegmentedBar({ title, segments }: { title: string; segments: { label: string; value: number; color: string; money?: boolean }[] }) {
+  const total = segments.reduce((s, x) => s + x.value, 0);
+  if (!total) return null;
+  return (
+    <section className="card">
+      <div className="mb-2.5 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        <span className="text-xs text-neutral-500 tabular-nums">
+          Total: {segments.some((s) => s.money) ? fmt(total) : total}
+        </span>
+      </div>
+      <div className="flex h-3 w-full overflow-hidden rounded-full bg-neutral-100">
+        {segments.filter((s) => s.value > 0).map((s) => (
+          <div
+            key={s.label}
+            style={{ width: `${(s.value / total) * 100}%`, background: s.color }}
+            title={`${s.label}: ${s.money ? fmt(s.value) : s.value}`}
+          />
+        ))}
+      </div>
+      <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        {segments.map((s) => (
+          <div key={s.label} className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />
+            <span className="text-neutral-600">{s.label}</span>
+            <span className="font-semibold tabular-nums">{s.money ? fmt(s.value) : s.value}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ── Stat card ─────────────────────────────────────────────────────────────────
 function StatCard({ label, value, money, accent }: { label: string; value: number; money?: boolean; accent?: string }) {
   return (
@@ -142,24 +200,75 @@ export default function Dashboard() {
   const role = user!.role;
   const isManager = role === 'MANAGER';
 
-  // ── KITCHEN layout ─────────────────────────────────────────────────────────────────
-  if (role === 'KITCHEN') {
+  // ── SYSTEM_ADMIN layout ─────────────────────────────────────────────────────
+  if (role === 'SYSTEM_ADMIN') {
     return (
       <>
-        <PageHead title={`Hello, ${first}`} hint="Your kitchen overview." />
+        <PageHead
+          title={`Hello, ${first}`}
+          hint="Manage business manager accounts and subscriptions."
+          action={<Link to="/staff" className="btn">Manage managers</Link>}
+        />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {data.stats.map((s, i) => (
+            <StatCard
+              key={s.label}
+              label={s.label}
+              value={s.value}
+              accent={i === 1 ? 'bg-green-50' : i === 2 ? 'bg-amber-50' : ''}
+            />
+          ))}
+        </div>
+      </>
+    );
+  }
+
+  // ── KITCHEN layout ─────────────────────────────────────────────────────────────────
+  if (role === 'KITCHEN') {
+    const capPending = data.stats.find((s) => s.label === 'Pending captain')?.value ?? 0;
+    const capApproved = data.stats.find((s) => s.label === 'Approved captain')?.value ?? 0;
+    const tkActive = data.stats.find((s) => s.label === 'Food tickets active')?.value ?? 0;
+    return (
+      <>
+        <PageHead title={`Hello, ${first}`} hint="Your kitchen overview — captain orders and food tickets." />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {data.stats.map((s, i) => (
             <StatCard key={s.label} label={s.label} value={s.value} money={s.money}
               accent={i === 1 ? 'bg-amber-50' : i === 2 ? 'bg-green-50' : ''} />
           ))}
         </div>
+        <div className="mt-4">
+          <SegmentedBar
+            title="Kitchen workload"
+            segments={[
+              { label: 'Pending captain', value: capPending, color: '#f59e0b' },
+              { label: 'Approved captain', value: capApproved, color: '#10b981' },
+              { label: 'Active food tickets', value: tkActive, color: '#6366f1' },
+            ]}
+          />
+        </div>
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <section className="card">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-semibold">Recent kitchen tickets</h2>
+              <h2 className="font-semibold">Recent captain orders</h2>
               <Link to="/kitchen" className="text-xs text-indigo-600 underline">Open kitchen</Link>
             </div>
-            {!data.recentTickets?.length ? <Empty text="No tickets yet." /> : data.recentTickets.map(t => (
+            {!data.recentCaptainOrders?.length ? <Empty text="No captain orders yet." /> : data.recentCaptainOrders.map((r) => (
+              <div key={r.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
+                <div>
+                  <p className="font-medium">{r.number} · {r.guest_name}{r.activity ? ` — ${r.activity}` : ''}</p>
+                  <p className="text-xs text-neutral-400">{day(r.reservation_date)} · {when(r.created_at)}</p>
+                </div>
+                <Badge s={r.status} />
+              </div>
+            ))}
+          </section>
+          <section className="card">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-semibold">Recent food tickets</h2>
+              <Link to="/kitchen" className="text-xs text-indigo-600 underline">Open kitchen</Link>
+            </div>
+            {!data.recentTickets?.length ? <Empty text="No food tickets yet." /> : data.recentTickets.map(t => (
               <div key={t.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
                 <div><p className="font-medium">{t.number}</p><p className="text-xs text-neutral-400">{t.created_at_fmt}</p></div>
                 <div className="flex items-center gap-2"><Badge s={t.status} /><span className="text-xs text-neutral-500">{t.items} item{t.items !== 1 ? 's' : ''}</span></div>
@@ -167,7 +276,7 @@ export default function Dashboard() {
             ))}
           </section>
           {!!data.lowStock?.length && (
-            <section className="card">
+            <section className="card lg:col-span-2">
               <h2 className="mb-3 font-semibold text-red-700">⚠ Low kitchen stock</h2>
               <div className="flex flex-wrap gap-2">
                 {data.lowStock.map(i => (
@@ -247,6 +356,18 @@ export default function Dashboard() {
           ))}
         </div>
 
+        <div className="mt-4">
+          <SegmentedBar
+            title="Front desk activity"
+            segments={[
+              { label: 'Guests in house', value: bkStats[2]?.value ?? 0, color: '#6366f1' },
+              { label: 'Upcoming bookings', value: bkStats[3]?.value ?? 0, color: '#0ea5e9' },
+              { label: 'Pending reservations', value: resStats[0]?.value ?? 0, color: '#f59e0b' },
+              { label: 'Unpaid reservations', value: resStats[1]?.value ?? 0, color: '#ef4444' },
+            ]}
+          />
+        </div>
+
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <section className="card">
             <div className="mb-3 flex items-center justify-between">
@@ -297,7 +418,7 @@ export default function Dashboard() {
     };
     return (
       <>
-        <PageHead title={`Hello, ${first}`} hint="Your sales overview." />
+        <PageHead title={`Hello, ${first}`} hint="Your services overview." />
 
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-400">Bar / Restaurant</p>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -309,22 +430,36 @@ export default function Dashboard() {
 
         {captainStats.length > 0 && (
           <>
-            <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-neutral-400">Captain Orders</p>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-neutral-400">Orders &amp; Captain Summary</p>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
               {captainStats.map((s) => <StatCard key={s.label} label={s.label} value={s.value} money={s.money} />)}
             </div>
           </>
         )}
 
+        {data.weeklyRevenue && data.todayDate && (
+          <DailyPeriodCard
+            endpoint="/dashboard/revenue"
+            initial={data.weeklyRevenue}
+            todayDate={data.todayDate}
+            columns={REV_COLS_SALES}
+            totalKey="total"
+            totalLabel="Total earned"
+            titleNoun="revenue"
+            tone="indigo"
+          />
+        )}
+
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <section className="card">
-            <h2 className="mb-3 font-semibold">Payments today</h2>
-            {!data.byMethod?.length ? <Empty text="No payments yet today." /> : data.byMethod.map((m) => (
-              <div key={m.method} className="flex justify-between border-b border-black/5 py-2 text-sm last:border-0">
-                <span>{METHOD[m.method]} <span className="text-neutral-400">({m.count})</span></span>
-                <span className="font-medium tabular-nums">{fmt(m.total)}</span>
-              </div>
-            ))}
+            <h2 className="mb-3 font-semibold">Payments today — by method</h2>
+            <DonutChart
+              slices={(data.byMethod || []).map((m, i) => ({
+                label: METHOD[m.method] || m.method,
+                value: m.total,
+                color: COLORS[i % COLORS.length],
+              }))}
+            />
           </section>
           <section className="card">
             <div className="mb-3 flex items-center justify-between">
@@ -375,9 +510,38 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
         {keyStats.map((s, i) => (
           <StatCard key={s.label} label={s.label} value={s.value} money={s.money}
-            accent={i < 2 ? 'bg-gradient-to-br from-indigo-50 to-purple-50' : ''} />
+            accent={i < 3 ? 'bg-gradient-to-br from-indigo-50 to-purple-50' : ''} />
         ))}
       </div>
+
+      {/* Daily, Weekly & Date-range Revenue */}
+      {data.weeklyRevenue && data.todayDate && (
+        <DailyPeriodCard
+          endpoint="/dashboard/revenue"
+          initial={data.weeklyRevenue}
+          todayDate={data.todayDate}
+          columns={REV_COLS_MANAGER}
+          totalKey="total"
+          totalLabel="Total earned"
+          titleNoun="revenue"
+          tone="indigo"
+        />
+      )}
+
+      {/* Daily, Weekly & Date-range Expenses */}
+      {data.weeklyExpenses && data.todayDate && (
+        <DailyPeriodCard
+          endpoint="/dashboard/expenses"
+          initial={data.weeklyExpenses}
+          todayDate={data.todayDate}
+          columns={EXP_COLS}
+          totalKey="approved"
+          totalLabel="Approved total"
+          titleNoun="expenses"
+          tone="red"
+          subtitleNote={(t) => (t.pending > 0 ? `${fmt(t.pending)} pending requisitions` : null)}
+        />
+      )}
 
       {/* Secondary stats */}
       {extraStats.length > 0 && (
@@ -398,24 +562,32 @@ export default function Dashboard() {
         </section>
       </div>
 
-      {/* Top items + Recent orders */}
+      {/* Revenue mix & Booking collection bars */}
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <SegmentedBar
+          title="All-time revenue mix"
+          segments={[
+            { label: 'Bar & Restaurant', value: Math.max(0, (data.stats[2]?.value ?? 0) - (data.stats.find((s) => s.label === 'Booking revenue')?.value ?? 0) - (data.stats.find((s) => s.label === 'Reservations revenue')?.value ?? 0)), color: '#6366f1', money: true },
+            { label: 'Bookings', value: data.stats.find((s) => s.label === 'Booking revenue')?.value ?? 0, color: '#10b981', money: true },
+            { label: 'Reservations', value: data.stats.find((s) => s.label === 'Reservations revenue')?.value ?? 0, color: '#f59e0b', money: true },
+          ]}
+        />
+        <SegmentedBar
+          title="Booking collections"
+          segments={[
+            { label: 'Collected', value: Math.max(0, (data.stats.find((s) => s.label === 'Booking revenue')?.value ?? 0) - (data.stats.find((s) => s.label === 'Booking balance due')?.value ?? 0)), color: '#10b981', money: true },
+            { label: 'Balance due', value: data.stats.find((s) => s.label === 'Booking balance due')?.value ?? 0, color: '#ef4444', money: true },
+          ]}
+        />
+      </div>
+
+      {/* Top items + Recent activity (tabbed to avoid long page scroll) */}
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <section className="card">
           <h2 className="mb-3 font-semibold">Top selling items — by quantity</h2>
-          <BarSpark items={(data.topItems || []).map(i => ({ name: i.name, value: i.qty, sub: fmt(i.revenue) }))} />
+          <BarSpark items={(data.topItems || []).slice(0, 6).map(i => ({ name: i.name, value: i.qty, sub: fmt(i.revenue) }))} />
         </section>
-        <section className="card">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">Recent paid orders</h2>
-            <Link to="/orders" className="text-xs text-indigo-600 underline">See all</Link>
-          </div>
-          {!data.recent?.length ? <Empty text="No paid orders yet." /> : data.recent.map((o) => (
-            <div key={o.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
-              <div><p className="font-medium">{o.number}{o.customer ? ` · ${o.customer}` : ''}</p><p className="text-xs text-neutral-400">{when(o.created_at)}</p></div>
-              <span className="tabular-nums text-xs font-semibold">{fmt(o.total)}</span>
-            </div>
-          ))}
-        </section>
+        <ManagerActivityCard data={data} />
       </div>
 
       {/* Low stock */}
@@ -432,82 +604,99 @@ export default function Dashboard() {
           </div>
         </section>
       )}
-
-      {/* Bookings + Reservations */}
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <section className="card">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">Recent bookings</h2>
-            <Link to="/bookings" className="text-xs text-indigo-600 underline">See all</Link>
-          </div>
-          {!data.recentBookings?.length ? <Empty text="No bookings yet." /> : data.recentBookings.map((b) => (
-            <div key={b.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
-              <div>
-                <p className="font-medium">{b.guest_name} — Room {b.room}</p>
-                <p className="text-xs text-neutral-400">{day(b.check_in)} → {day(b.check_out)}</p>
-              </div>
-              <div className="flex items-center gap-2"><Badge s={b.status} /><span className="tabular-nums text-xs">{fmt(b.amount)}</span></div>
-            </div>
-          ))}
-        </section>
-
-        <section className="card">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">Recent reservations</h2>
-            <Link to="/reservations" className="text-xs text-indigo-600 underline">See all</Link>
-          </div>
-          {!data.recentReservations?.length ? <Empty text="No reservations yet." /> : data.recentReservations.map((r) => (
-            <div key={r.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
-              <div>
-                <p className="font-medium">{r.guest_name}{r.activity ? ` — ${r.activity}` : ''}</p>
-                <p className="text-xs text-neutral-400">{r.number} · {day(r.reservation_date)}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                  r.status === 'APPROVED' || r.status === 'CONFIRMED' ? 'bg-green-100 text-green-800' :
-                  r.status === 'CANCELLED' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
-                }`}>{r.status}</span>
-                <span className="tabular-nums text-xs">{fmt(r.total)}</span>
-              </div>
-            </div>
-          ))}
-        </section>
-      </div>
-
-      {/* Expenses + Requisitions */}
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <section className="card">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">Recent expenses</h2>
-            <Link to="/expenses" className="text-xs text-indigo-600 underline">See all</Link>
-          </div>
-          {!data.recentExpenses?.length ? <Empty text="No expenses yet." /> : data.recentExpenses.map((e) => (
-            <div key={e.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
-              <div>
-                <p className="font-medium truncate max-w-[200px]">{e.description}</p>
-                <p className="text-xs text-neutral-400">{e.expense_date} · {e.department} · {e.created_by_name}</p>
-              </div>
-              <span className="tabular-nums text-xs font-semibold">{fmt(e.amount)}</span>
-            </div>
-          ))}
-        </section>
-
-        <section className="card">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">Pending requisitions</h2>
-            <Link to="/requisitions" className="text-xs text-indigo-600 underline">See all</Link>
-          </div>
-          {!data.recentRequisitions?.length ? <Empty text="No pending requisitions." /> : data.recentRequisitions.map((r) => (
-            <div key={r.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
-              <div>
-                <p className="font-medium truncate max-w-[200px]">{r.description}</p>
-                <p className="text-xs text-neutral-400">{r.expense_date}</p>
-              </div>
-              <div className="flex items-center gap-2"><Badge s={r.status} /><span className="tabular-nums text-xs font-semibold">{fmt(r.amount)}</span></div>
-            </div>
-          ))}
-        </section>
-      </div>
     </>
+  );
+}
+
+type ActivityTab = 'orders' | 'bookings' | 'reservations' | 'expenses' | 'requisitions';
+
+function ManagerActivityCard({ data }: { data: Data }) {
+  const [tab, setTab] = useState<ActivityTab>('orders');
+  const tabs: { key: ActivityTab; label: string; to: string }[] = [
+    { key: 'orders', label: 'Orders', to: '/orders' },
+    { key: 'bookings', label: 'Bookings', to: '/bookings' },
+    { key: 'reservations', label: 'Reservations', to: '/reservations' },
+    { key: 'expenses', label: 'Expenses', to: '/expenses' },
+    { key: 'requisitions', label: 'Requisitions', to: '/requisitions' },
+  ];
+  const active = tabs.find((t) => t.key === tab)!;
+
+  return (
+    <section className="card">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              onClick={() => setTab(t.key)}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition ${tab === t.key ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <Link to={active.to} className="text-xs text-indigo-600 underline">See all</Link>
+      </div>
+
+      {tab === 'orders' && (
+        !data.recent?.length ? <Empty text="No paid orders yet." /> : data.recent.slice(0, 5).map((o) => (
+          <div key={o.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
+            <div><p className="font-medium">{o.number}{o.customer ? ` · ${o.customer}` : ''}</p><p className="text-xs text-neutral-400">{when(o.created_at)}</p></div>
+            <span className="tabular-nums text-xs font-semibold">{fmt(o.total)}</span>
+          </div>
+        ))
+      )}
+
+      {tab === 'bookings' && (
+        !data.recentBookings?.length ? <Empty text="No bookings yet." /> : data.recentBookings.slice(0, 5).map((b) => (
+          <div key={b.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
+            <div>
+              <p className="font-medium">{b.guest_name} — Room {b.room}</p>
+              <p className="text-xs text-neutral-400">{day(b.check_in)} → {day(b.check_out)}</p>
+            </div>
+            <div className="flex items-center gap-2"><Badge s={b.status} /><span className="tabular-nums text-xs">{fmt(b.amount)}</span></div>
+          </div>
+        ))
+      )}
+
+      {tab === 'reservations' && (
+        !data.recentReservations?.length ? <Empty text="No reservations yet." /> : data.recentReservations.slice(0, 5).map((r) => (
+          <div key={r.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
+            <div>
+              <p className="font-medium">{r.guest_name}{r.activity ? ` — ${r.activity}` : ''}</p>
+              <p className="text-xs text-neutral-400">{r.number} · {day(r.reservation_date)}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge s={r.status} />
+              <span className="tabular-nums text-xs">{fmt(r.total)}</span>
+            </div>
+          </div>
+        ))
+      )}
+
+      {tab === 'expenses' && (
+        !data.recentExpenses?.length ? <Empty text="No expenses yet." /> : data.recentExpenses.slice(0, 5).map((e) => (
+          <div key={e.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
+            <div>
+              <p className="font-medium truncate max-w-[200px]">{e.description}</p>
+              <p className="text-xs text-neutral-400">{e.expense_date} · {e.department} · {e.created_by_name}</p>
+            </div>
+            <span className="tabular-nums text-xs font-semibold">{fmt(e.amount)}</span>
+          </div>
+        ))
+      )}
+
+      {tab === 'requisitions' && (
+        !data.recentRequisitions?.length ? <Empty text="No pending requisitions." /> : data.recentRequisitions.slice(0, 5).map((r) => (
+          <div key={r.id} className="flex items-center justify-between border-b border-black/5 py-2 text-sm last:border-0">
+            <div>
+              <p className="font-medium truncate max-w-[200px]">{r.description}</p>
+              <p className="text-xs text-neutral-400">{r.expense_date}</p>
+            </div>
+            <div className="flex items-center gap-2"><Badge s={r.status} /><span className="tabular-nums text-xs font-semibold">{fmt(r.amount)}</span></div>
+          </div>
+        ))
+      )}
+    </section>
   );
 }

@@ -5,7 +5,7 @@ import { Badge, Empty, ErrorText, Field, Modal, PageHead, Paginate, Spinner, use
 import { IconEdit, IconKey, IconToggleOff, IconToggleOn, IconUserPlus, IconPlus } from '../Icons';
 
 interface Person { id: string; name: string; email: string; phone: string | null; role: string; business_name: string | null; active: boolean }
-const ROLE_LABEL: Record<string, string> = { MANAGER: 'Manager', RECEPTION: 'Reception', SALES: 'Sales (waiter / waitress)', KITCHEN: 'Kitchen (chef / cook)', STORE_MANAGER: 'Store Manager (housekeeping)' };
+const ROLE_LABEL: Record<string, string> = { MANAGER: 'Manager', RECEPTION: 'Reception', SALES: 'Services (waiter / waitress)', KITCHEN: 'Kitchen (chef / cook)', STORE_MANAGER: 'Store Manager (housekeeping)' };
 const makePassword = () => Math.random().toString(36).slice(2, 6) + Math.random().toString(36).slice(2, 6).toUpperCase() + '7';
 
 interface Shift {
@@ -76,14 +76,22 @@ export default function Staff() {
                       <td className="td font-medium">{p.name}<div className="text-xs font-normal text-neutral-500">{p.phone}</div></td>
                       <td className="td">{p.email}</td>
                       <td className="td">{isAdmin ? p.business_name : ROLE_LABEL[p.role]}</td>
-                      <td className="td"><Badge s={p.active ? 'PAID' : 'CANCELLED'} /></td>
+                      <td className="td">
+                        {isAdmin ? (
+                          <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${p.active ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
+                            {p.active ? 'Paid / Active' : 'Unpaid'}
+                          </span>
+                        ) : (
+                          <Badge s={p.active ? 'PAID' : 'CANCELLED'} />
+                        )}
+                      </td>
                       <td className="td text-right">
                         <div className="flex justify-end gap-2">
                           {!isAdmin && <button className="btn-light" onClick={() => setEditing(p)}><IconEdit size={13} className="mr-1 inline" />Edit</button>}
                           {!isAdmin && <button className="btn-light" onClick={() => setResetting(p)}><IconKey size={13} className="mr-1 inline" />Reset password</button>}
                           <button className="btn-light" onClick={() => runToggle(p)} disabled={toggling}>
                             {p.active ? <IconToggleOn size={13} className="mr-1 inline text-green-600" /> : <IconToggleOff size={13} className="mr-1 inline text-neutral-400" />}
-                            {toggling ? <BtnSpinner /> : p.active ? 'Turn off' : 'Turn on'}
+                            {toggling ? <BtnSpinner /> : isAdmin ? (p.active ? 'Mark unpaid' : 'Mark paid') : (p.active ? 'Turn off' : 'Turn on')}
                           </button>
                         </div>
                       </td>
@@ -108,7 +116,7 @@ export default function Staff() {
 }
 
 // ── Shifts tab ────────────────────────────────────────────────────────────────
-const SHIFT_ROLES = ['Reception', 'Sales / Waiter', 'Kitchen / Chef', 'Store Manager', 'Security', 'Cleaner', 'Driver', 'Other'];
+const SHIFT_ROLES = ['Reception', 'Services / Waiter', 'Kitchen / Chef', 'Store Manager', 'Security', 'Cleaner', 'Driver', 'Other'];
 
 function ShiftsTab({ staff }: { staff: Person[] }) {
   const today = new Date().toISOString().slice(0, 10);
@@ -477,7 +485,7 @@ function AddPerson({ isAdmin, onClose, onDone }: { isAdmin: boolean; onClose: ()
           : <Field label="What will they do?">
               <select className="input" value={f.role} onChange={set('role')}>
                 <option value="RECEPTION">Reception: orders, bookings, check-in and check-out</option>
-                <option value="SALES">Sales: waiter or waitress selling food and drinks</option>
+                <option value="SALES">Services: waiter or waitress serving food and drinks</option>
                 <option value="KITCHEN">Kitchen: chef or cook preparing food orders</option>
                 <option value="STORE_MANAGER">Store Manager: manages housekeeping inventory</option>
               </select>
@@ -515,7 +523,7 @@ function EditPerson({ person, onClose, onDone }: { person: Person; onClose: () =
         <Field label="Role">
           <select className="input" value={f.role} onChange={set('role')}>
             <option value="RECEPTION">Reception: orders, bookings, check-in and check-out</option>
-            <option value="SALES">Sales: waiter or waitress selling food and drinks</option>
+            <option value="SALES">Services: waiter or waitress serving food and drinks</option>
             <option value="KITCHEN">Kitchen: chef or cook preparing food orders</option>
             <option value="STORE_MANAGER">Store Manager: manages housekeeping inventory</option>
           </select>

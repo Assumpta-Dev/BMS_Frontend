@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { day, Empty, ErrorText, Field, fmt, METHOD, Modal, PageHead, Spinner, useLoad, useBtn, BtnSpinner } from '../ui';
+import { day, Empty, ErrorText, Field, fmt, METHOD, Modal, PageHead, Paginate, Spinner, useLoad, usePaginate, useBtn, BtnSpinner } from '../ui';
 
 interface ResRow {
   id: string; number: string; nbr: string | null;
@@ -24,6 +24,7 @@ export default function Reservations() {
   const { data, loading, reload } = useLoad<ResRow[]>('/reservations?type=RESERVATION');
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<ResRow | null>(null);
+  const { slice, page, total: pages, setPage } = usePaginate(data || []);
 
   const [changingId, setChangingId] = useState<string | null>(null);
   const [, runChangeStatus] = useBtn(async (id: string, status: ResStatus) => {
@@ -60,7 +61,7 @@ export default function Reservations() {
               </tr>
             </thead>
             <tbody>
-              {data.map((r) => {
+              {slice.map((r) => {
                 const remaining = r.total - r.advance_paid - r.remaining_paid;
                 return (
                   <tr key={r.id} className="border-t border-black/5 hover:bg-black/[0.02]">
@@ -100,6 +101,7 @@ export default function Reservations() {
           </table>
         )}
       </div>
+      <Paginate page={page} total={pages} onChange={setPage} />
 
       {creating && (
         <ReservationForm

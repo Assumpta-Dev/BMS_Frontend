@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { Badge, day, Empty, ErrorText, Field, fmt, METHOD, Modal, PageHead, Spinner, useLoad, useBtn, BtnSpinner } from '../ui';
+import { Badge, day, Empty, ErrorText, Field, fmt, METHOD, Modal, PageHead, Paginate, Spinner, useLoad, usePaginate, useBtn, BtnSpinner } from '../ui';
 import { IconBookings, IconStaff, IconPrint, IconEdit } from '../Icons';
 
 function bizHeader(name: string | null, phone: string | null, address: string | null) {
@@ -59,6 +59,7 @@ function BookingsTab() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<B | null>(null);
   const [viewing, setViewing] = useState<B | null>(null);
+  const { slice, page, total: pages, setPage } = usePaginate(data || []);
 
   const [settingStatus, runSetStatus] = useBtn(async (id: string, status: string) => {
     await api(`/bookings/${id}/status`, { method: 'PATCH', body: { status } });
@@ -84,7 +85,7 @@ function BookingsTab() {
               </tr>
             </thead>
             <tbody>
-              {data.map((b) => {
+              {slice.map((b) => {
                 const done = b.status === 'CHECKED_OUT' || b.status === 'CANCELLED' || b.status === 'NO_SHOW';
                 return (
                 <tr key={b.id} className={`border-t border-black/5 ${done ? 'opacity-50' : ''}`}>
@@ -119,6 +120,7 @@ function BookingsTab() {
           </table>
         )}
       </div>
+      <Paginate page={page} total={pages} onChange={setPage} />
       {open && <BookingForm onClose={() => setOpen(false)} onDone={() => { setOpen(false); reload(); }} />}
       {editing && <BookingForm booking={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); reload(); }} />}
       {viewing && <RegistrationView booking={viewing} onClose={() => setViewing(null)} onEdit={() => { setEditing(viewing); setViewing(null); }} />}
